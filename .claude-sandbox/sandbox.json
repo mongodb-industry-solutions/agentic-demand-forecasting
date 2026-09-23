@@ -1,0 +1,38 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "network": {
+      "allowedDomains": [
+        "api.anthropic.com",
+        "cdn.anthropic.com",
+        "sentry.io",
+        "statsig.anthropic.com",
+        "registry.npmjs.org",
+        "github.com",
+        "api.github.com",
+        "pypi.org"
+      ]
+    },
+    "filesystem": {
+      "denyWrite": [
+        "~/.bashrc",
+        "~/.zshrc",
+        "~/.profile",
+        "~/.bash_profile",
+        "~/.claude/settings.json"
+      ],
+      "denyRead": [
+        "~/.ssh",
+        "~/.aws",
+        "~/.gnupg",
+        "~/.config/gcloud",
+        "~/.docker",
+        "~/.kube",
+        "~/.npmrc",
+        "~/.netrc",
+        "~/.config/gh"
+      ]
+    }
+  }
+}

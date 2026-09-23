@@ -1,153 +1,82 @@
-# Demo Template: Python Backend with Next.js Frontend
+# Agentic Demand Forecasting
 
-This repository provides a template for creating a web application with a Python backend and a Next.js frontend. The backend is managed using uv for dependency management, while the frontend is built with Next.js, offering a modern React-based user interface.
+A proof-of-concept that tests whether an agentic **sensing → forecasting** pipeline reacts faster to a real demand shift than a static forecasting baseline.
 
-## Table of Contents
+> **Status:** early setup. Store selection in progress. This README is a first version and will be rewritten as the project evolves.
 
-- [Demo Template: Python Backend with Next.js Frontend](#demo-template-python-backend-with-nextjs-frontend)
-  - [Table of Contents](#table-of-contents)
-  - [Features](#features)
-  - [Prerequisites](#prerequisites)
-  - [Getting Started](#getting-started)
-    - [Create a New Repository](#create-a-new-repository)
-    - [GitHub Desktop Setup](#github-desktop-setup)
-    - [Backend Setup](#backend-setup)
-  - [DEMO README](#demo-readme)
+## Goal
 
-## Features
+Show that the agentic pipeline catches a demand shift and adjusts its forecast sooner than a static baseline. Two metrics measure this:
 
-- Python backend with a RESTful API powered by [FastAPI](https://fastapi.tiangolo.com/)
-- Next.js frontend for a responsive user interface
-- Dependency management with uv ([More info](https://docs.astral.sh/uv/))
-- Easy setup and configuration
+- **Forecast error (RMSE):** how accurate each approach is before and after the shift.
+- **Detection lag:** time between the real shift and the moment the pipeline reacts.
+
+## Data Source
+
+[Rossmann Store Sales (Kaggle)](https://www.kaggle.com/c/rossmann-store-sales) provides real daily sales history for more than 1,000 stores. **Competitor-opening events** are the ground-truth demand shifts, so we can check each approach against a known change.
+
+## High Level Architecture
+
+- **Backend:** FastAPI (Python, managed with uv). Serves forecasting and sensing results.
+- **Frontend:** Next.js. Visualizes the static and agentic forecasts side by side, along with the metrics.
+- **Replay-based demo:** results are **pre-computed** for 2 selected stores and replayed in the UI. Nothing is computed live during the demo.
+
+## Tech Stack
+
+- [FastAPI](https://fastapi.tiangolo.com/) for the backend API
+- [uv](https://docs.astral.sh/uv/) for Python dependency management
+- Next.js [App Router](https://nextjs.org/docs/app) for the frontend
+
+## Development Workflow
+
+- **Target staging.** All development and deployments go to **staging**, not production, until explicitly stated otherwise.
+- **Every PR needs a Jira issue.** No PR is opened without a linked Jira issue. Put the issue key in the PR title or description.
+- **Git hooks:** run `./setup-hooks.sh` once after cloning. It enables the pre-commit secret scanner (`security_check.sh`).
+- **Deployment:** see [KANOPY_DEPLOYMENT_README.md](KANOPY_DEPLOYMENT_README.md).
 
 ## Prerequisites
 
-Before you begin, ensure you have met the following requirements:
-
-- Python >=3.13,<3.14 - If you are Mac user, you can install Python 3.13 using this [link](https://www.python.org/downloads/).
+- Python 3.13 (but less than 3.14)
 - Node.js 22 or higher
 - uv (install via [uv's official documentation](https://docs.astral.sh/uv/getting-started/installation/))
 
-## Getting Started
+## Run it Locally
 
-Follow these steps to set up the project locally.
+### Backend
 
-### Create a New Repository
+From the root directory (where the `makefile` is):
 
-1. Navigate to the repository template on GitHub and click on **Use this template**.
-2. Create a new repository.
-3. **Do not** check the "Include all branches" option.
-4. Define a repository name following the naming convention: `<industry>-<project_name>-<highlighted_feature>`. For example, `fsi-leafybank-ai-personal-assistant` (use hyphens to separate words).
-   - The **industry** and **project name** are required; you can be creative with the highlighted feature.
-5. Provide a clear description for the repository, such as: "A repository template to easily create new demos by following the same structure."
-6. Set the visibility to **Internal**.
-7. Click **Create repository**.
-
-### GitHub Desktop Setup
-
-1. Install GitHub Desktop if you haven't already. You can download it from [GitHub Desktop's official website](https://desktop.github.com/).
-2. Open GitHub Desktop and sign in to your GitHub account.
-3. Clone the newly created repository:
-   - Click on **File** > **Clone Repository**.
-   - Select your repository from the list and click **Clone**.
-4. Create your first branch:
-   - In the GitHub Desktop interface, click on the **Current Branch** dropdown.
-   - Select **New Branch** and name it `feature/branch01`.
-   - Click **Create Branch**.
-
-### Backend Setup
-
-1. (Optional) Set your project description and author information in the `pyproject.toml` file:
-   ```toml
-   description = "Your Description"
-   authors = ["Your Name <you@example.com>"]
-2. Open the project in your preferred IDE (the standard for the team is Visual Studio Code).
-3. Open the Terminal within Visual Studio Code.
-4. Ensure you are in the root project directory where the `makefile` is located.
-5. Execute the following commands:
-  - uv initialization
-    ````bash
-    make uv_init
-    ````
-  - uv sync
-    ````bash
-    make uv_sync
-    ````
-6. Verify that the `.venv` folder has been generated within the `/backend` directory.
-
-### Running Backend Locally
-
-After setting up the backend dependencies, you can run the development server:
-
-1. Navigate to the backend directory:
-   ```bash
-   cd backend
-   ```
-
-2. Start the FastAPI development server:
-   ```bash
-   uv run uvicorn main:app --host 0.0.0.0 --port 8000
-   ```
-
-3. The backend API will be accessible at http://localhost:8000
-
-**Note**: If port 8000 is already in use (e.g., by Docker containers), either stop the containers with `make clean` or use a different port like `--port 8001`.
-
-### Frontend Setup
-
-1. Navigate to the `frontend` folder.
-2. Install dependencies by running:
 ```bash
+make uv_init
+make uv_sync
+cd backend
+uv run uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+The API will be available at http://localhost:8000.
+
+**Note:** if port 8000 is already in use (for example, by Docker containers), stop them with `make clean` or use another port such as `--port 8001`.
+
+### Frontend
+
+```bash
+cd frontend
 npm install
-```
-3. Start the frontend development server with:
-````bash
 npm run dev
-````
-4. The frontend will now be accessible at http://localhost:3000 by default, providing a user interface.
-
-### Git Hooks Setup (Recommended)
-
-This repository includes a pre-commit hook that automatically scans for secrets and credentials before each commit, preventing accidental exposure of sensitive data.
-
-**Setup (run once after cloning):**
-
-```bash
-chmod +x setup-hooks.sh
-./setup-hooks.sh
 ```
 
-This configures Git to use the `.githooks` directory and enables the pre-commit security scanner.
+The UI will be available at http://localhost:3000.
 
-**What it does:**
+## Run with Docker
 
-- Runs `security_check.sh` before every commit
-- Scans staged files for potential secrets (API keys, passwords, tokens, etc.)
-- Blocks the commit if security issues are detected
-
-**If a commit is blocked:**
-
-1. Review the security issues listed in the output
-2. Remove or properly secure the flagged credentials
-3. Re-stage your changes and commit again
-
-**Bypass (not recommended):**
+From the root directory:
 
 ```bash
-git commit --no-verify
+make build   # build and run
+make clean   # remove container and image
 ```
 
-### Kanopy Deployment
+## Common errors
 
-For deploying your demo to Kanopy (MongoDB's internal Kubernetes platform), see the [KANOPY_DEPLOYMENT_README.md](KANOPY_DEPLOYMENT_README.md) for detailed instructions on:
-
-- Setting up Drone CI/CD pipeline
-- Configuring Kubernetes secrets
-- Choosing between separate pods vs multi-container deployments
-- Environment variables and secrets configuration
-- Resource management and troubleshooting
-
-## DEMO README
-
-<h1 style="color:red">REPLACE THE CONTENT OF THIS README WITH `README-demo.md` and DELETE THE `README-demo.md` FILE!!!!!!!!! </h1>
+- **Backend:** make sure an `.env` file exists with valid values. See `backend/.env.example` for the required keys.
+- **Frontend:** make sure an `.env.local` file exists with valid values.

@@ -151,3 +151,8 @@ frontend/Thumbs.db
 frontend/coverage/
 frontend/jest/
 frontend/*.tgz
+
+#-------------------------------------------------------- Data --------------------------------------------------------
+# Rossmann dataset (Kaggle license: no redistribution) and generated analysis outputs
+backend/data/raw/
+backend/data/outputs/

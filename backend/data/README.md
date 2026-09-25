@@ -28,6 +28,17 @@ The dataset is distributed under Kaggle competition rules, which restrict redist
 - `raw/` and `outputs/` are gitignored and dockerignored. Never commit or ship raw data.
 - Only small, aggregated, reviewed outputs may be committed.
 
+## Baseline forecast (MFG-735)
+
+Blind baseline for the selected stores: simple exponential smoothing trained on pre-event weeks
+only, held flat across the post-event period, scored with RMSE. From `backend/`:
+
+```bash
+uv run --group analysis python -m scripts.baseline_forecast
+```
+
+Writes `outputs/baseline_results.json` (gitignored; contains weekly actuals from the dataset).
+
 ## Layout
 
 ```

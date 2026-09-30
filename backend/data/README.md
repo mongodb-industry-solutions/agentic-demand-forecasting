@@ -31,13 +31,28 @@ The dataset is distributed under Kaggle competition rules, which restrict redist
 ## Baseline forecast (MFG-735)
 
 Blind baseline for the selected stores: simple exponential smoothing trained on pre-event weeks
-only, held flat across the post-event period, scored with RMSE. From `backend/`:
+only, held flat across the post-event period. From `backend/`:
 
 ```bash
 uv run --group analysis python -m scripts.baseline_forecast
 ```
 
 Writes `outputs/baseline_results.json` (gitignored; contains weekly actuals from the dataset).
+
+### Metrics
+
+Each store is scored with RMSE (error in sales units) and MAPE (error as % of actual sales):
+
+- **Main number:** all post-event weeks.
+- **Supplementary number (`normal_weeks`):** the same RMSE/MAPE, but only on post-event weeks with
+  the store's usual number of open days (the most common `OpenDays` value, 6 for these stores).
+  This excludes weeks distorted by holidays or closures, so it shows how well the baseline does
+  when nothing unusual happens.
+
+The script prints both; the JSON holds them under `rmse`/`mape` and `normal_weeks`.
+
+Run it with `python -m` via `uv` as shown; calling `python scripts/baseline_forecast.py` directly
+fails with `ModuleNotFoundError: No module named 'analysis'`.
 
 ## Layout
 

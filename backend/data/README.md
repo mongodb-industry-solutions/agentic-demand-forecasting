@@ -54,6 +54,43 @@ The script prints both; the JSON holds them under `rmse`/`mape` and `normal_week
 Run it with `python -m` via `uv` as shown; calling `python scripts/baseline_forecast.py` directly
 fails with `ModuleNotFoundError: No module named 'analysis'`.
 
+## Agentic forecast (MFG-744)
+
+A LangGraph workflow per store: `sense → (event? forecast : end)`, checkpointed to MongoDB.
+
+- **sense:** looks up the store's competitor opening in `store.csv` (a metadata lookup, not detection
+  from the sales series) and writes `event_flag` and `event_date` into the graph state.
+- **forecast:** runs only when an event was flagged. Same SES as the baseline (alpha and starting level
+  from pre-event weeks), but expanding-window: each post-event week is forecast one step ahead from
+  earlier weeks only, then the level is updated with that week's actual.
+- Nodes call their tools directly; no LLM decides routing or tool use.
+
+Needs `MONGODB_URI` and `DATABASE_NAME` in `backend/.env` (see `.env.example`). From `backend/`:
+
+```bash
+uv run --group analysis --group agentic python -m scripts.agentic_forecast [--stores 882 685]
+uv run --group analysis python -m scripts.compare_pipelines
+```
+
+Writes `outputs/agentic_results.json` (same format as the baseline, tagged `"pipeline": "agentic"`;
+gitignored). Stores without an event end after `sense` and are left out of the file. Each run uses a
+fresh MongoDB thread per store (`store-<id>-<timestamp>`) in the `agentic_checkpoints` collections, and
+the script reads the state back through a new connection to confirm it persisted.
+
+### Baseline vs agentic
+
+RMSE in sales units; MAPE in %. Both pipelines are scored on the same post-event weeks.
+
+| Store | Scope | Weeks | Baseline RMSE | Agentic RMSE | Baseline MAPE | Agentic MAPE |
+|---|---|---|---|---|---|---|
+| 882 | All weeks | 115 | 20,820 | 7,016 | 59.4 | 16.3 |
+| 882 | Normal weeks | 90 | 19,514 | 5,976 | 53.3 | 13.2 |
+| 685 | All weeks | 86 | 15,844 | 8,999 | 49.5 | 26.6 |
+| 685 | Normal weeks | 68 | 14,784 | 8,536 | 44.0 | 24.1 |
+
+The gain comes mostly from the forecast updating after the event (and from one-step-ahead
+forecasting being easier than a long flat horizon), not from a more complex model.
+
 ## Layout
 
 ```

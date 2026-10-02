@@ -19,13 +19,8 @@ def competitor_open_dates(stores: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"Store": known["Store"], "CompetitionOpenDate": dates}).reset_index(drop=True)
 
 
-def events_in_range(
-    events: pd.DataFrame,
-    data_start: pd.Timestamp,
-    data_end: pd.Timestamp,
-    exclude_open_month: bool = True,
-) -> pd.DataFrame:
-    """Keep events strictly inside the data range and add comparison windows.
+def with_windows(events: pd.DataFrame, exclude_open_month: bool = True) -> pd.DataFrame:
+    """Add comparison windows around each event.
 
     BeforeEnd is exclusive; AfterStart is inclusive. With exclude_open_month,
     the opening month (exact day unknown) belongs to neither window.
@@ -37,5 +32,16 @@ def events_in_range(
         if exclude_open_month
         else out["CompetitionOpenDate"]
     )
+    return out
+
+
+def events_in_range(
+    events: pd.DataFrame,
+    data_start: pd.Timestamp,
+    data_end: pd.Timestamp,
+    exclude_open_month: bool = True,
+) -> pd.DataFrame:
+    """Keep events strictly inside the data range and add comparison windows."""
+    out = with_windows(events, exclude_open_month)
     inside = (out["BeforeEnd"] > data_start) & (out["AfterStart"] <= data_end)
     return out[inside].reset_index(drop=True)

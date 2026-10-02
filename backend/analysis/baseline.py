@@ -57,6 +57,17 @@ def mape(actual: pd.Series, forecast: pd.Series) -> float:
     return float(np.mean(np.abs((a - f) / a)) * 100)
 
 
+def split_checked(series: pd.DataFrame, event: pd.Series) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """split_at_event plus the leak guard: training data must end before the competitor opens."""
+    store = int(event["Store"])
+    pre, post = split_at_event(series, event)
+    if pre.empty or post.empty:
+        raise ValueError(f"Store {store}: empty pre or post window.")
+    if pre["WeekStart"].max() + pd.Timedelta(days=7) > event["CompetitionOpenDate"]:
+        raise AssertionError(f"Store {store}: training data overlaps the event.")
+    return pre, post
+
+
 def run_baseline(weekly: pd.DataFrame, event: pd.Series, model: str = "ses") -> dict:
     """Fit on pre-event weeks of one store and score the flat forecast on post-event weeks.
 
@@ -64,16 +75,23 @@ def run_baseline(weekly: pd.DataFrame, event: pd.Series, model: str = "ses") -> 
     """
     store = int(event["Store"])
     series = weekly.loc[weekly["Store"] == store, ["WeekStart", "Sales", "OpenDays"]].sort_values("WeekStart")
-    pre, post = split_at_event(series, event)
-
-    # Leak guard: training data must end before the competitor opens
-    if pre.empty or post.empty:
-        raise ValueError(f"Store {store}: empty pre or post window.")
-    if pre["WeekStart"].max() + pd.Timedelta(days=7) > event["CompetitionOpenDate"]:
-        raise AssertionError(f"Store {store}: training data overlaps the event.")
+    pre, post = split_checked(series, event)
 
     params = fit_ses(pre["Sales"]) if model == "ses" else fit_moving_average(pre["Sales"])
     forecast = pd.Series(params["level"], index=post.index)
+    return score_forecast(event, series, pre, post, params, forecast)
+
+
+def score_forecast(
+    event: pd.Series,
+    series: pd.DataFrame,
+    pre: pd.DataFrame,
+    post: pd.DataFrame,
+    params: dict,
+    forecast: pd.Series,
+) -> dict:
+    """Per-store result dict (series, RMSE/MAPE, normal-weeks RMSE/MAPE); shared by all pipelines."""
+    store = int(event["Store"])
 
     # Supplementary: score only normal weeks (the store's usual open-day count),
     # to show how much holiday/short weeks contribute to the error

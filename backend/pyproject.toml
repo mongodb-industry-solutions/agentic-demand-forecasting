@@ -26,3 +26,7 @@ analysis = [
     "matplotlib>=3.11.2",
     "pandas>=3.0.6",
 ]
+agentic = [
+    "langgraph>=0.6.0",
+    "langgraph-checkpoint-mongodb>=0.2.0",
+]

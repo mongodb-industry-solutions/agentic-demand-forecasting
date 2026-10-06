@@ -1,17 +1,20 @@
 import "./globals.css";
 import { Providers } from "./providers";
+import Navbar from "@/components/navBar/NavBar";
 
-// TODO: Update metadata with actual demo details
 export const metadata = {
-  title: "Demo Template",
-  description: "Industry Solutions Demo Template for NextJS",
+  title: "Agentic Demand Forecasting",
+  description: "Baseline vs agentic demand forecasting around a competitor opening",
 };
 
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
       <body>
-        <Providers>{children}</Providers>
+        <Providers>
+          <Navbar />
+          <main className="pt-16">{children}</main>
+        </Providers>
       </body>
     </html>
   );

@@ -7,11 +7,14 @@ import {
 } from "@/lib/const/chart";
 import { formatDate, formatSales } from "@/lib/utils/forecastChart";
 
-/** One tooltip listing every series at the hovered week: value first, series name second. */
-export default function ChartTooltip({ active, payload, label }) {
+/**
+ * One tooltip listing every series at the hovered week: value first, series name second.
+ * @param seriesDefs series to list; defaults to actual / baseline / agentic
+ */
+export default function ChartTooltip({ active, payload, label, seriesDefs = SERIES }) {
   if (!active || !payload?.length) return null;
 
-  const rows = SERIES.map((series) => ({
+  const rows = seriesDefs.map((series) => ({
     ...series,
     value: payload.find((entry) => entry.dataKey === series.key)?.value,
   })).filter((row) => row.value != null);

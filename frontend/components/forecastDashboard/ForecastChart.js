@@ -53,16 +53,18 @@ const makeEndLabel = (text, lastIndex) =>
  * Weekly actual sales against the baseline and agentic forecasts, with the event marked.
  * @param series rows `{ week_start, actual, baseline, agentic }`, sorted by week; forecasts null before the eval window
  * @param eventDate ISO date of the competitor opening
+ * @param seriesDefs lines to draw, each `{ key, label, color, curve?, width?, dash?, dot? }`; defaults to actual / baseline / agentic
+ * @param endLabels draw each line's name at its last point; turn off when lines end close together (the legend names them)
  */
-export default function ForecastChart({ series, eventDate }) {
+export default function ForecastChart({ series, eventDate, seriesDefs = SERIES, endLabels = true }) {
   const eventWeek = getEventWeek(series, eventDate);
 
   return (
     <div className="flex flex-col gap-2">
-      <ChartLegend />
+      <ChartLegend seriesDefs={seriesDefs} />
       <div style={{ height: CHART_HEIGHT }}>
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={series} margin={{ top: 24, right: END_LABEL_MARGIN, bottom: 0, left: 0 }}>
+          <LineChart data={series} margin={{ top: 24, right: endLabels ? END_LABEL_MARGIN : 16, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke={GRID_COLOR} strokeWidth={1} />
             <XAxis
               dataKey="week_start"
@@ -80,7 +82,7 @@ export default function ForecastChart({ series, eventDate }) {
               axisLine={false}
               width={64}
             />
-            <Tooltip content={<ChartTooltip />} cursor={CURSOR} isAnimationActive={false} />
+            <Tooltip content={<ChartTooltip seriesDefs={seriesDefs} />} cursor={CURSOR} isAnimationActive={false} />
             {eventWeek && (
               <ReferenceLine
                 x={eventWeek}
@@ -89,20 +91,22 @@ export default function ForecastChart({ series, eventDate }) {
                 label={{ value: EVENT_LABEL, position: "top", fill: TEXT_SECONDARY, fontSize: 12 }}
               />
             )}
-            {SERIES.map((s) => (
+            {seriesDefs.map((s) => (
               <Line
                 key={s.key}
+                type={s.curve ?? "linear"}
                 dataKey={s.key}
                 name={s.label}
                 stroke={s.color}
-                strokeWidth={LINE_WIDTH}
+                strokeWidth={s.width ?? LINE_WIDTH}
+                strokeDasharray={s.dash}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                dot={false}
+                dot={s.dot ?? false}
                 activeDot={{ r: MARKER_RADIUS, fill: s.color, stroke: SURFACE_COLOR, strokeWidth: 2 }}
                 connectNulls={false}
                 isAnimationActive={false}
-                label={makeEndLabel(s.label, getLastValueIndex(series, s.key))}
+                label={endLabels ? makeEndLabel(s.label, getLastValueIndex(series, s.key)) : undefined}
               />
             ))}
           </LineChart>

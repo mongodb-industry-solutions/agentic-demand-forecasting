@@ -11,6 +11,30 @@ export const SERIES = [
   { key: "agentic", label: "Agentic", color: palette.green.dark1 },
 ];
 
+/**
+ * Series for the consultant sweep section: the three above plus the live consultant.
+ * The consultant forecast only changes at reviews, so it is drawn as steps rather than a slope.
+ */
+export const CONSULTANT_SERIES = {
+  key: "consultant",
+  label: "Consultant",
+  color: palette.purple.dark2,
+  curve: "stepAfter",
+};
+export const SWEEP_SERIES = [...SERIES, CONSULTANT_SERIES];
+/**
+ * Series for the live demo. Baseline is a faint reference; both consultant lines are drawn as steps
+ * (they only change when someone decides), and the assisted one is the thickest, as the star of the demo.
+ */
+export const LIVE_SERIES = [
+  SERIES[0],
+  { ...SERIES[1], width: 1, dash: "4 4" },
+  { ...SERIES[2], key: "agent" }, // the replay calls this line "agent"; the static results call it "agentic"
+  { key: "alone", label: "Consultant alone", color: palette.purple.dark2, curve: "stepAfter", dash: "6 4" },
+  { key: "assisted", label: "Consultant + agent", color: palette.purple.base, curve: "stepAfter", width: 3 },
+];
+export const SWEEP_BAND_COLOR = palette.purple.light2;
+
 export const SERIES_BY_KEY = Object.fromEntries(SERIES.map((series) => [series.key, series]));
 
 export const TEXT_PRIMARY = palette.gray.dark3;

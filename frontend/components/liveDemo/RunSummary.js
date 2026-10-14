@@ -1,0 +1,63 @@
+import { palette } from "@leafygreen-ui/palette";
+
+import { GRID_COLOR, TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/const/chart";
+import { formatDate } from "@/lib/utils/forecastChart";
+import { countAgreements, describeOutcome } from "@/lib/utils/liveDemo";
+
+/**
+ * End-of-run reveal: when the competitor actually opened, how the run read, and each of the
+ * presenter's calls next to what the rule advised.
+ * @param summary the replay's summary `{ event_date, rmse, scored_weeks, decisions }`
+ */
+export default function RunSummary({ summary }) {
+  const { agreed, total } = countAgreements(summary.decisions);
+
+  return (
+    <section
+      aria-label="Run summary"
+      className="rounded p-4 flex flex-col gap-3"
+      style={{ background: palette.green.light3, border: `1px solid ${palette.green.light2}` }}
+    >
+      <header>
+        <h3 className="font-semibold" style={{ color: TEXT_PRIMARY }}>
+          The reveal: a competitor opened nearby on {formatDate(summary.event_date)}
+        </h3>
+        <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
+          Scored over {summary.scored_weeks} weeks after the opening month, so these numbers are not the
+          full-period ones in the static results.
+        </p>
+      </header>
+      <p>{describeOutcome(summary.rmse)}</p>
+      <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
+        The agent's help was mostly timing: it flagged the change the week it happened and offered its
+        forecast as a ready answer, rather than a better method. You matched the rule on {agreed} of{" "}
+        {total} calls.
+      </p>
+
+      <div className="overflow-auto max-h-64 text-sm">
+        <table className="w-full text-left tabular-nums">
+          <thead className="sticky top-0" style={{ background: palette.green.light3 }}>
+            <tr style={{ borderBottom: `1px solid ${GRID_COLOR}` }}>
+              <th className="py-1 font-semibold">Week of</th>
+              <th className="py-1 font-semibold">Prompt</th>
+              <th className="py-1 font-semibold">Drift</th>
+              <th className="py-1 font-semibold">Rule said</th>
+              <th className="py-1 font-semibold">You did</th>
+            </tr>
+          </thead>
+          <tbody>
+            {summary.decisions.map((d) => (
+              <tr key={d.week_start} style={{ borderBottom: `1px solid ${GRID_COLOR}` }}>
+                <td className="py-1">{formatDate(d.week_start)}</td>
+                <td className="py-1">{d.kind === "alert" ? "Agent alert" : "Monthly review"}</td>
+                <td className="py-1">{d.drift_pct.toFixed(1)}%</td>
+                <td className="py-1">{d.rule_advice}</td>
+                <td className="py-1 font-semibold">{d.action}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

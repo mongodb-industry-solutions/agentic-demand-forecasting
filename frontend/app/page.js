@@ -1,9 +1,9 @@
-import ForecastDashboard from "@/components/forecastDashboard/ForecastDashboard";
+import DemoTabs from "@/components/demoTabs/DemoTabs";
 
 export default function Home() {
   return (
     <div className="flex flex-col items-center">
-      <ForecastDashboard />
+      <DemoTabs />
     </div>
   );
 }

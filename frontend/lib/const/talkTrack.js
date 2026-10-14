@@ -11,7 +11,18 @@ export const TALK_TRACK = [
         ],
       },
       {
-        heading: "How to Demo",
+        heading: "Live demo: you are the consultant",
+        body: [
+          "Press Start. Sales arrive one week at a time. The green line is the agent, adapting by itself every week. The dotted purple line is a consultant working alone on a monthly review. The thick purple line is yours.",
+          "Every few weeks the demo stops and asks for your call. You see your forecast, what the agent says, how far off you have been, and what the rule would do. Choose Adjust, which moves to the agent's number, or Hold.",
+          "The first few reviews are calm weeks, so Hold is usually right. Nothing tells you when something changes: you have to notice it in the numbers, or in the agent's alert.",
+          "The agent's help is timing. It raises a flag the week something changes and offers its forecast as a ready answer. Its method is the same, so expect a modest gain, not a miracle.",
+          "If you hold through the change, your line stays stuck high and the running error shows the cost. 'Let the rule decide the rest' lets the automatic consultant finish the run.",
+          "At the end the demo reveals when the competitor opened and lists each of your calls next to the rule's advice.",
+        ],
+      },
+      {
+        heading: "How to Demo (static results tab)",
         body: [
           "Pick a store at the top of the page. The chart, the numbers and the table all switch to that store.",
           "Gray line: what the store actually sold each week. The vertical line marks the week the competitor opened.",
@@ -19,6 +30,16 @@ export const TALK_TRACK = [
           "Green line (agentic): the forecast that adjusts. It follows the real sales down and stays much closer.",
           "The cards show how far off each forecast is. Lower is better, and the green forecast is lower in every card.",
           "The table at the bottom has every weekly number behind the chart.",
+        ],
+      },
+      {
+        heading: "Try the consultant yourself",
+        body: [
+          "Below the first chart, a purple line shows a human planner. They review about once a month, and only change the forecast if it has clearly missed. Most real planning works this way.",
+          "Move the threshold slider: this is how big a miss has to be before the planner reacts. The mark on the slider is the starting value, chosen from how noisy the store was before the event, not tuned to look good.",
+          "Re-roll the review timing: real reviews are a few days early or late, so the seed changes when they land.",
+          "The chart below the numbers shows the same test run over 30 different timings. The shaded band is the best and worst case. Where the line is flat, the exact threshold does not matter.",
+          "Baseline and agentic do not change when you move anything. Only the purple line is recomputed.",
         ],
       },
       {
@@ -49,6 +70,14 @@ export const TALK_TRACK = [
           "It starts from the same typical level as the baseline. Then, week by week, it moves its estimate a little toward what the store really sold. Each prediction only uses weeks that had already happened, so it never peeks at the answer.",
           "If a store had no competitor opening, the workflow stops after step 1 and makes no forecast.",
           "The steps are fixed. No AI model decides what to do. The explanation layer is a separate piece that can summarize results afterwards.",
+        ],
+      },
+      {
+        heading: "The simulated consultant",
+        body: [
+          "Same forecasting method as the other two, but it only gets a fresh look roughly every four weeks, and it only changes its forecast if the last month's miss was bigger than a set threshold.",
+          "It is not told about the competitor. It reacts only because its forecast has drifted too far from what sold.",
+          "It sits between the other two: the baseline never updates, the agentic forecast reacts every week, and the consultant reacts monthly and only when it matters. Watch out for reacting to noise: set the threshold very low and it starts changing its forecast on ordinary ups and downs.",
         ],
       },
       {

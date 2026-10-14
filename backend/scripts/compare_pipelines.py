@@ -1,6 +1,7 @@
-"""Print baseline vs agentic RMSE/MAPE side by side (main and normal weeks).
+"""Print baseline vs agentic vs simulated-consultant RMSE/MAPE side by side (main and normal weeks).
 
-Reads the two results files written by scripts.baseline_forecast and scripts.agentic_forecast.
+Reads the results files written by scripts.baseline_forecast, scripts.agentic_forecast and
+scripts.consultant_forecast.
 
 Usage (from backend/):
     uv run --group analysis python -m scripts.compare_pipelines
@@ -25,26 +26,27 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--baseline", type=Path, default=OUT_DIR / "baseline_results.json")
     parser.add_argument("--agentic", type=Path, default=OUT_DIR / "agentic_results.json")
+    parser.add_argument("--consultant", type=Path, default=OUT_DIR / "simulated_consultant_results.json")
     args = parser.parse_args()
 
-    baseline, agentic = load(args.baseline), load(args.agentic)
-    stores = sorted(set(baseline) & set(agentic))
+    names = ("Baseline", "Agentic", "Consultant")
+    runs = [load(p) for p in (args.baseline, args.agentic, args.consultant)]
+    stores = sorted(set.intersection(*(set(r) for r in runs)))
     if not stores:
-        raise SystemExit("No stores in common between the two results files.")
+        raise SystemExit("No stores in common between the results files.")
 
-    print(f"{'Store':<7}{'Scope':<14}{'Weeks':>6}  {'Baseline RMSE':>14}{'Agentic RMSE':>14}{'Change':>8}"
-          f"  {'Baseline MAPE':>14}{'Agentic MAPE':>13}")
+    print(f"{'Store':<7}{'Scope':<14}{'Weeks':>6}  " + "".join(f"{n + ' RMSE':>17}" for n in names)
+          + "  " + "".join(f"{n + ' MAPE':>17}" for n in names))
     for store in stores:
-        b, a = baseline[store], agentic[store]
-        if b["eval_window"] != a["eval_window"]:
+        b, a, c = (r[store] for r in runs)
+        if not (b["eval_window"] == a["eval_window"] == c["eval_window"]):
             raise SystemExit(f"Store {store}: pipelines were scored on different weeks.")
-        for scope, bm, am, weeks in (
-            ("all weeks", b, a, b["eval_weeks"]),
-            ("normal weeks", b["normal_weeks"], a["normal_weeks"], b["normal_weeks"]["weeks"]),
+        for scope, parts, weeks in (
+            ("all weeks", (b, a, c), b["eval_weeks"]),
+            ("normal weeks", (b["normal_weeks"], a["normal_weeks"], c["normal_weeks"]), b["normal_weeks"]["weeks"]),
         ):
-            change = (am["rmse"] / bm["rmse"] - 1) * 100
-            print(f"{store:<7}{scope:<14}{weeks:>6}  {bm['rmse']:>14,.0f}{am['rmse']:>14,.0f}{change:>7.0f}%"
-                  f"  {bm['mape']:>13.1f}%{am['mape']:>12.1f}%")
+            print(f"{store:<7}{scope:<14}{weeks:>6}  " + "".join(f"{m['rmse']:>17,.0f}" for m in parts)
+                  + "  " + "".join(f"{m['mape']:>16.1f}%" for m in parts))
 
 
 if __name__ == "__main__":

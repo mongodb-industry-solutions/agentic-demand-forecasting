@@ -1,6 +1,13 @@
 # Kanopy
 knowledge_base_kanopy/
 
+# Data: Rossmann dataset (Kaggle license: no redistribution) and generated analysis outputs
+backend/data/raw/
+backend/data/outputs/
+
+# OS files
+.DS_Store
+
 # Security checks
 security_check.sh
 SECURITY_CHECK_README.md

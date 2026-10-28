@@ -1,37 +1,15 @@
 """Read-only forecast endpoint: baseline and agentic results merged with the store's weekly actuals.
 
-Reads data/outputs/{baseline,agentic}_results.json (written by scripts.baseline_forecast and
-scripts.agentic_forecast) and the weekly actuals from data/raw/train.csv. Computes nothing new.
+Reads the results written by scripts.baseline_forecast and scripts.agentic_forecast and the weekly
+actuals, from local files or MongoDB (see api.data_source). Computes nothing new.
 Needs the `analysis` dependency group (pandas) for the weekly actuals.
 """
 
-import json
-from functools import lru_cache
-from pathlib import Path
-
 from fastapi import APIRouter, HTTPException
 
+from api.data_source import read_results, weekly_actuals
+
 router = APIRouter(prefix="/forecast", tags=["forecast"])
-
-OUT_DIR = Path(__file__).resolve().parent.parent / "data" / "outputs"
-
-
-def _read_results(pipeline: str) -> dict[int, dict]:
-    path = OUT_DIR / f"{pipeline}_results.json"
-    if not path.exists():
-        raise HTTPException(503, f"{pipeline} results not found; run scripts.{pipeline}_forecast first.")
-    return {s["store"]: s for s in json.loads(path.read_text())["stores"]}
-
-
-@lru_cache(maxsize=1)
-def _weekly():
-    """Weekly actuals for all stores; loaded once because train.csv is large."""
-    try:
-        from analysis.data_loader import load_train
-        from analysis.metrics import weekly_sales
-    except ImportError:
-        raise HTTPException(503, "Weekly actuals need the analysis dependency group (pandas).")
-    return weekly_sales(load_train())
 
 
 def _metrics(result: dict) -> dict:
@@ -45,14 +23,14 @@ def _metrics(result: dict) -> dict:
 
 @router.get("/{store_id}")
 def get_forecast(store_id: int):
-    baseline, agentic = _read_results("baseline"), _read_results("agentic")
+    baseline, agentic = read_results("baseline"), read_results("agentic")
     if store_id not in baseline or store_id not in agentic:
         raise HTTPException(404, f"No forecast results for store {store_id}.")
     b, a = baseline[store_id], agentic[store_id]
     if b["event_date"] != a["event_date"]:
         raise HTTPException(500, "Baseline and agentic results disagree on the event date; rerun both.")
 
-    weekly = _weekly()
+    weekly = weekly_actuals()
     rows = weekly[weekly["Store"] == store_id].sort_values("WeekStart")
     base_by_week = {r["week_start"]: r for r in b["series"]}
     agent_by_week = {r["week_start"]: r for r in a["series"]}

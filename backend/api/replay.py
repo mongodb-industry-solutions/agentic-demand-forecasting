@@ -10,7 +10,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
-from api.forecast import _read_results, _weekly
+from api.data_source import read_results, weekly_actuals
 
 router = APIRouter(prefix="/replay", tags=["replay"])
 
@@ -50,13 +50,13 @@ def get_replay(
     except ImportError:
         raise HTTPException(503, "The replay needs the analysis dependency group (pandas).")
 
-    baseline = _read_results("baseline")  # which stores and event dates exist
+    baseline = read_results("baseline")  # which stores and event dates exist
     if store_id not in baseline:
         raise HTTPException(404, f"No results for store {store_id}.")
     event = with_windows(
         pd.DataFrame({"Store": [store_id], "CompetitionOpenDate": [pd.Timestamp(baseline[store_id]["event_date"])]})
     ).iloc[0]
-    weekly = _weekly()
+    weekly = weekly_actuals()
     store_weekly = weekly[weekly["Store"] == store_id][["WeekStart", "Sales", "OpenDays"]]
 
     given, used = parse_decisions(decisions), set()

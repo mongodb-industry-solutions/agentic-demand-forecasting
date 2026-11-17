@@ -99,3 +99,88 @@ data/
   outputs/   # generated tables and plots (not in git)
   sample/    # template sample data
 ```
+
+## Simulated consultant (MFG-751)
+
+A third comparison point between the frozen baseline (never updates) and the agentic pipeline
+(reacts every week): how a human demand planner behaves. Same SES model, but the published forecast
+only changes at a monthly review, and only if the forecast has drifted from actuals by more than a
+threshold. The consultant does not know about the event; it reacts only through that gate.
+
+```bash
+uv run --group analysis python -m scripts.consultant_forecast   # writes outputs/simulated_consultant_results.json
+uv run --group analysis python -m scripts.consultant_sweep      # threshold x seed sensitivity -> outputs/consultant_sweep.json
+uv run --group analysis python -m scripts.compare_pipelines     # all three side by side
+uv run --group analysis --with pytest pytest tests              # unit checks (synthetic data)
+```
+
+Defaults (all in `analysis/consultant.py`, none tuned on post-event results):
+
+| Knob | Default | Why |
+|---|---|---|
+| Cadence | 4 weeks, from the first post-event week | Monthly S&OP review cycle |
+| Jitter | +/- 3 days around each nominal review date, seeded (default seed 0), mapped to the containing week | Real reviews aren't mechanically regular. On weekly data this moves a review by at most one week. |
+| Deviation metric | `mape`: mean absolute % error over the weeks since the last review (`bias`: absolute mean signed % error) | Consultants read % misses |
+| Threshold | 1.5x the model's in-sample pre-event MAPE (10% if that is unusable) | "React when the miss is clearly bigger than normal noise"; derived from pre-event data only |
+| Adjustment | Re-level with SES (the baseline's alpha) on all data up to the review | Same model family as the other pipelines, so the comparison isolates cadence and gating |
+
+A review in week *w* only sees weeks before *w*; the new forecast applies from week *w* on. The
+output matches the other pipelines (`series`, `rmse`, `mape`, `normal_weeks`) with `"pipeline":
+"simulated_consultant"`; `model` also carries the settings and a `review_log` (review date, jitter,
+deviation, adjusted or held, level).
+
+### Reading the result
+
+- The default threshold is derived per store, so it differs a lot: store 685's noisy pre-event
+  history gives a much higher gate than store 882's. Store 882 has only 12 pre-event weeks, so its
+  threshold rests on few observations.
+- The sweep reports RMSE min/mean/max across jitter seeds per threshold. Use it, not a single run,
+  when claiming how the consultant compares.
+- A threshold that is too low also fires on pure noise ("nervous planning"); `consultant_sweep`
+  shows where that starts to matter.
+
+## Agent memory (MFG-751)
+
+Long-term, cross-thread memory using `langgraph-store-mongodb` (`MongoDBStore`), in the
+`agent_memory` collection of the configured database. It is separate from the `MongoDBSaver`
+checkpoints, which only persist one run's thread; the store is keyed by namespace, so any later run
+or graph can read what an earlier one wrote. Infrastructure only: no agent reads or writes it yet.
+
+- `agentic/memory.py`: `build_store(connector)`; `build_graph(..., store=...)` accepts it (optional).
+- Uses the existing `MONGODB_URI` / `DATABASE_NAME`; no new variables.
+- Check it works (writes, reads back through a new client, deletes; prints no values):
+  `uv run --group agentic python -m scripts.memory_smoke_test`
+- No vector index is configured, so search is by namespace only.
+
+### Live consultant endpoint (MFG-751, interactive sweep)
+
+`GET /api/consultant-sweep?store_id=882&threshold=15&jitter_seed=3&metric=mape` re-runs
+`analysis.consultant.run_consultant` with those settings and returns the consultant result in the
+shared format (incl. `model.review_log` and `model.default_threshold_pct`). `threshold` is optional
+(omit for the documented default); `metric` is `mape` or `bias`; inputs are range-checked and the
+store must be one with baseline results. Compute is a few milliseconds; the first call after a
+server start also loads `train.csv` (about a second).
+
+`GET /api/consultant-sweep/curve?store_id=882&metric=mape` serves the precomputed threshold x seed
+curve from `outputs/consultant_sweep.json` (run `scripts.consultant_sweep` first). Baseline and
+agentic are never recomputed; the frontend overlays them from `/api/forecast/{store_id}`.
+
+## Live replay (MFG-751)
+
+`GET /api/replay?store_id=882&decisions=16:a,20:h&jitter_seed=0&metric=mape[&threshold=PCT]` drives
+the live demo (`analysis/replay.py`). Sales arrive one week at a time over a window of 12 pre-event
+weeks plus 28 scored weeks after the opening month. Four lines: `baseline` (flat), `agent` (SES level
+that starts learning when its event check fires, then updates weekly), `alone` (the automatic
+consultant rule, monthly with jitter) and `assisted` (a human with the agent's input). The human
+decides at scheduled reviews and at agent alerts (the event flag, and drift of the agent from the
+published forecast above the threshold). `a` = adjust (publish the agent's level), `h` = hold.
+
+Stateless: send the decisions made so far; the response holds every week before the next undecided
+prompt (`rows`, with cumulative RMSE over scored weeks), the prompt itself (`pending`, including the
+rule's advice), and at the end a `summary` that reveals the event date. Weeks after the stop point
+are never returned. Differences from the pipelines: the clock starts at the window start and the agent
+learns during the opening month, so replay numbers are not the full-period table numbers.
+
+Scripted presenters over 10 jitter seeds (default settings, 28 scored weeks, RMSE, "alone" / "assisted"
+/ agent): store 882 7,755 / 7,442-7,487 / 6,640; store 685 10,337 / 9,989-10,337 / 10,101. The agent's
+help is worth a few percent, mostly through timing; an assisted line that never adjusts equals the baseline.

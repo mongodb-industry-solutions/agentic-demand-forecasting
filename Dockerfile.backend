@@ -8,13 +8,15 @@ RUN pip install uv
 # Copy project files
 COPY /backend/pyproject.toml ./
 
-# Install dependencies with uv
-RUN uv sync --no-dev
+# Install dependencies with uv. The API only reads (pymongo + pandas); the agentic group (LangGraph)
+# is for running the pipeline locally and is not installed here.
+RUN uv sync --no-dev --group analysis
 
 # Copy the rest of the backend code
 COPY ./backend/ .
 
-# if using multi-container setup expose 8000 instead
-EXPOSE 8080
+# Multi-container pod: the frontend reaches the backend on 127.0.0.1:8000 inside the pod
+EXPOSE 8000
 
-CMD ["uv", "run", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
+# Run from the venv directly: `uv run` would re-resolve dependencies at start-up (no lockfile in the image)
+CMD ["/.venv/bin/uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

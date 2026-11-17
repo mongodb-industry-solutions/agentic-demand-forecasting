@@ -6,6 +6,7 @@ MFG-744: nodes call their tools directly and deterministically; no LLM decides r
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.mongodb import MongoDBSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.store.mongodb import MongoDBStore
 
 from agentic.state import ForecastState
 from db.mdb import MongoDBConnector
@@ -40,14 +41,16 @@ def route_after_sense(state: ForecastState) -> str:
     return "forecast" if state.get("event_flag") else END
 
 
-def build_graph(checkpointer: MongoDBSaver, event_tool: BaseTool, forecast_tool: BaseTool):
+def build_graph(
+    checkpointer: MongoDBSaver, event_tool: BaseTool, forecast_tool: BaseTool, store: MongoDBStore | None = None
+):
     builder = StateGraph(ForecastState)
     builder.add_node("sense", make_sense_node(event_tool))
     builder.add_node("forecast", make_forecast_node(forecast_tool))
     builder.add_edge(START, "sense")
     builder.add_conditional_edges("sense", route_after_sense, ["forecast", END])
     builder.add_edge("forecast", END)
-    return builder.compile(checkpointer=checkpointer)
+    return builder.compile(checkpointer=checkpointer, store=store)
 
 
 def build_checkpointer(connector: MongoDBConnector) -> MongoDBSaver:

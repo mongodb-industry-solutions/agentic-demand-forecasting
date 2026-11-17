@@ -5,6 +5,10 @@ from fastapi import APIRouter
 
 from dotenv import load_dotenv
 
+from api.consultant_sweep import router as consultant_sweep_router
+from api.forecast import router as forecast_router
+from api.replay import router as replay_router
+
 load_dotenv()
 
 app = FastAPI()
@@ -18,6 +22,10 @@ app.add_middleware(
 )
 
 router = APIRouter()
+
+app.include_router(forecast_router, prefix="/api")
+app.include_router(consultant_sweep_router, prefix="/api")
+app.include_router(replay_router, prefix="/api")
 
 @app.get("/")
 async def read_root(request: Request):

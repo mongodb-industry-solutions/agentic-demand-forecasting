@@ -1,31 +1,52 @@
 # Agentic Demand Forecasting
 
-A proof-of-concept that tests whether an agentic **sensing → forecasting** pipeline reacts faster to a real demand shift than a static forecasting baseline.
+A proof-of-concept that tests whether an agentic **sensing → forecasting** pipeline handles a real demand shift better than a static forecasting baseline.
 
-> **Status:** early setup. Store selection in progress. This README is a first version and will be rewritten as the project evolves.
+> **Status:** working demo. Store selection, baseline, agentic pipeline, simulated consultant, dashboard and the live demo (you play the consultant, with the agent's input) are built. Backend tests cover the consultant and replay logic. The LLM explanation layer, frontend tests and a deployed data setup are not.
 
 ## Goal
 
-Show that the agentic pipeline catches a demand shift and adjusts its forecast sooner than a static baseline. Two metrics measure this:
+Show that a pipeline that notices a demand shift and adjusts its forecast beats a static baseline that never finds out about it. The measure is forecast error on the weeks after the shift:
 
-- **Forecast error (RMSE):** how accurate each approach is before and after the shift.
-- **Detection lag:** time between the real shift and the moment the pipeline reacts.
+- **RMSE:** typical error in sales units.
+- **MAPE:** typical error as a percent of actual sales.
+
+Each is reported over all scored weeks and over **normal weeks** only (the store's usual number of open days), so holiday and short weeks don't hide the comparison.
 
 ## Data Source
 
-[Rossmann Store Sales (Kaggle)](https://www.kaggle.com/c/rossmann-store-sales) provides real daily sales history for more than 1,000 stores. **Competitor-opening events** are the ground-truth demand shifts, so we can check each approach against a known change.
+[Rossmann Store Sales (Kaggle)](https://www.kaggle.com/c/rossmann-store-sales) provides real daily sales history for more than 1,000 stores. **Competitor-opening events** are the ground-truth demand shifts. Stores **882** and **685** were selected (see `backend/data/STORE_SELECTION.md`). Download instructions and licensing notes are in [backend/data/README.md](backend/data/README.md).
+
+## How it works
+
+- **Baseline:** simple exponential smoothing fit on the weeks before the event, held flat afterwards. It never learns about the event.
+- **Agentic pipeline:** a [LangGraph](https://langchain-ai.github.io/langgraph/) workflow per store, checkpointed to MongoDB: `sense → (event flagged? forecast : end)`.
+  - **sense** looks up the store's competitor opening in `store.csv` (a metadata lookup, not detection from the sales series).
+  - **forecast** uses the same model but updates it with each new week (expanding window, one step ahead, never using the week being scored).
+  - Nodes call their tools directly. No LLM decides routing or tool use.
+- **Simulated consultant:** the same smoothing model, but a person-like rule decides when to update it: a monthly review that adjusts only when the forecast has drifted past a threshold, with timing jitter. Defaults are documented in `backend/analysis/consultant.py`, not tuned. A sweep over thresholds and jitter seeds shows the result does not depend on one lucky setting.
+- **Agent long-term memory:** `langgraph-store-mongodb` gives a cross-run key/value store in the `agent_memory` collection. It is infrastructure only: no agent reads or writes it yet.
+- All pipelines write the same JSON format to `backend/data/outputs/` (gitignored). Details and the results table are in [backend/data/README.md](backend/data/README.md).
+- **What the agent adds:** mostly timing. It uses the same smoothing method as the consultant, and being told about the event earlier is worth roughly 3-4% RMSE over the consultant alone. The demo does not claim more than that.
 
 ## High Level Architecture
 
-- **Backend:** FastAPI (Python, managed with uv). Serves forecasting and sensing results.
-- **Frontend:** Next.js. Visualizes the static and agentic forecasts side by side, along with the metrics.
-- **Replay-based demo:** results are **pre-computed** for 2 selected stores and replayed in the UI. Nothing is computed live during the demo.
+- **Backend:** FastAPI (Python, managed with uv), read-only endpoints:
+  - `GET /api/forecast/{store_id}`: stored baseline and agentic results merged with the store's weekly actuals.
+  - `GET /api/consultant-sweep` and `/api/consultant-sweep/curve`: the consultant's RMSE across thresholds and jitter seeds.
+  - `GET /api/replay`: the live demo. It is stateless: the browser sends the decisions made so far (`decisions=16:a,20:h`, a = adjust, h = hold), and the backend replays from the start and returns only the weeks up to the next undecided prompt, so the browser never sees future weeks.
+- **Frontend:** Next.js with LeafyGreen UI and Recharts, with tabs for:
+  - **Forecast dashboard:** store selector, line chart (actual, baseline, agentic, event marker), RMSE/MAPE cards and a table view.
+  - **Consultant sweep:** how sensitive the consultant's result is to its settings.
+  - **Live demo:** weeks arrive one at a time. You play the consultant (Adjust or Hold) with the agent's input, against the rule consultant alone, the agent alone and a faint baseline. The competitor opening stays hidden until the end summary. The window is 12 pre-event weeks plus 28 scored weeks.
+- **Pre-computed, deterministic:** results exist for the 2 selected stores (**882** and **685**; other stores return 404). The agent side of the live demo is replayed deterministically, not run through LangGraph per week.
 
 ## Tech Stack
 
 - [FastAPI](https://fastapi.tiangolo.com/) for the backend API
+- [LangGraph](https://langchain-ai.github.io/langgraph/) and MongoDB (`langgraph-checkpoint-mongodb` for checkpoints, `langgraph-store-mongodb` for long-term memory) for the agentic pipeline
 - [uv](https://docs.astral.sh/uv/) for Python dependency management
-- Next.js [App Router](https://nextjs.org/docs/app) for the frontend
+- Next.js [App Router](https://nextjs.org/docs/app), [LeafyGreen UI](https://github.com/mongodb/leafygreen-ui) and [Recharts](https://recharts.org/) (MIT) for the frontend
 
 ## Development Workflow
 
@@ -39,10 +60,28 @@ Show that the agentic pipeline catches a demand shift and adjusts its forecast s
 - Python 3.13 (but less than 3.14)
 - Node.js 22 or higher
 - uv (install via [uv's official documentation](https://docs.astral.sh/uv/getting-started/installation/))
+- The Kaggle CSVs in `backend/data/raw/` (see [backend/data/README.md](backend/data/README.md))
+- A MongoDB database, only to run the agentic pipeline (not needed to view the dashboard)
 
 ## Run it Locally
 
-### Backend
+### 1. Generate the results (once)
+
+The dashboard reads the result files these scripts write. From `backend/`:
+
+```bash
+uv run --group analysis python -m scripts.baseline_forecast
+uv run --group analysis --group agentic python -m scripts.agentic_forecast
+uv run --group analysis python -m scripts.consultant_forecast
+uv run --group analysis python -m scripts.consultant_sweep    # writes the sweep the dashboard reads
+uv run --group analysis python -m scripts.compare_pipelines   # optional: prints both side by side
+```
+
+The agentic script needs `MONGODB_URI` and `DATABASE_NAME` in `backend/.env`. To check that the Mongo memory store works (prints keys and counts only, never values): `uv run --group agentic python -m scripts.memory_smoke_test`.
+
+Run the backend tests from `backend/`: `uv run --group analysis --with pytest pytest tests`.
+
+### 2. Backend
 
 From the root directory (where the `makefile` is):
 
@@ -50,14 +89,14 @@ From the root directory (where the `makefile` is):
 make uv_init
 make uv_sync
 cd backend
-uv run uvicorn main:app --host 0.0.0.0 --port 8000
+uv run --group analysis uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-The API will be available at http://localhost:8000.
+The API will be available at http://localhost:8000. The `analysis` group is required because the forecast endpoint reads the weekly actuals with pandas.
 
-**Note:** if port 8000 is already in use (for example, by Docker containers), stop them with `make clean` or use another port such as `--port 8001`.
+**Note:** if port 8000 is already in use (for example, by Docker containers), stop them with `make clean` or use another port such as `--port 8001`, and set `BACKEND_URL` for the frontend to match.
 
-### Frontend
+### 3. Frontend
 
 ```bash
 cd frontend
@@ -65,7 +104,9 @@ npm install
 npm run dev
 ```
 
-The UI will be available at http://localhost:3000.
+The UI will be available at http://localhost:3000 (or pass `--port`, e.g. `npx next dev --port 3100`). It calls the backend at `BACKEND_URL` (default `http://localhost:8000`).
+
+Don't run `next build` while the dev server is up: it overwrites `.next` and breaks the running server. If the UI misbehaves after a restart, stop the server, delete `frontend/.next` and start again.
 
 ## Run with Docker
 
@@ -76,7 +117,27 @@ make build   # build and run
 make clean   # remove container and image
 ```
 
+The Kaggle data and the generated results are not copied into the image (licensing), so the dashboard endpoint will report that the results are missing when run this way. Use the local setup above for the demo.
+
+## Deploy to staging (Kanopy)
+
+The deployed app is read-only and never touches the Kaggle files. The data lives in MongoDB Atlas and is loaded **from your own machine**:
+
+```bash
+cd backend
+uv run --group analysis python -m scripts.load_to_atlas --dry-run   # counts only
+uv run --group analysis python -m scripts.load_to_atlas             # upserts, safe to rerun
+```
+
+It writes four collections (aggregates for the selected stores only, never the daily CSV rows): `weekly_sales`, `stores`, `forecast_results`, `consultant_sweep`. It needs `MONGODB_URI` and `DATABASE_NAME` in `backend/.env` (a user that can write). The agent's checkpoints and `agent_memory` live in the same database.
+
+On staging the backend runs with `DATA_SOURCE=mongo` (locally the default is `files`). Use a **read-only** database user for the secret the pod reads. Deployment is a multi-container pod (frontend on 8080, backend sidecar on 8000) described in `.drone.yml` and `environment/staging.yaml`; pushing to `staging` triggers it. Create the secret `agentic-demand-forecasting-secrets` (keys `MONGODB_URI`, `DATABASE_NAME`) first, as described in [KANOPY_DEPLOYMENT_README.md](KANOPY_DEPLOYMENT_README.md).
+
 ## Common errors
 
 - **Backend:** make sure an `.env` file exists with valid values. See `backend/.env.example` for the required keys.
 - **Frontend:** make sure an `.env.local` file exists with valid values.
+- **Dashboard says results are missing (503):** run the scripts in step 1, and start the backend with `--group analysis`.
+- **404 for a store:** only stores 882 and 685 have results.
+- **Live demo tab fails to load:** the backend on port 8000 may be an old process without `/api/replay`. Restart it.
+- **`python scripts/...` fails with `No module named 'analysis'`:** run scripts as modules, with `uv run ... python -m scripts.<name>` from `backend/`.

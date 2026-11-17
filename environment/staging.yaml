@@ -4,84 +4,45 @@ security:
   dataDesignation: ["MI"]
 
 ownership:
-  driEmail: owner.email@mongodb.com
+  driEmail: javier.guajardo@mongodb.com
 
+# Frontend container. It holds no secrets: only the backend sidecar talks to MongoDB.
 env:
   NODE_ENV: staging
-  # AWS region for IRSA (no credentials needed)
-  AWS_REGION: us-east-1
-  # Backend API URL for frontend to connect to backend health check - get <service-name> using kubectl get services
-  BACKEND_URL: http://<demo-name>-backend-web-app:80 # or http://localhost:8000 if multicontainer pod is setup and backend is running on 8000
-  COLLECTION_NAME: test-collection
+  # Backend runs as a sidecar in the same pod (port 8000), reachable over loopback
+  BACKEND_URL: http://127.0.0.1:8000
 
-## Single Pod Containers
-envSecrets:
-  # MongoDB Configuration
-  MONGODB_URI: <secret-group>
-  DATABASE_NAME: <secret-group>
-  VOYAGE_API_KEY: <secret-group>
-  # Bedrock Inference Profiles (see cloud-cost-tracking.md)
-  CHATCOMPLETIONS_MODEL_ID: <secret-group>
-  EMBEDDINGS_MODEL_ID: <secret-group>
-
-## should be used in case of multiple sidecar containers
-# sidecarContainers:
-#   - name: backend
-#     image: 275662791714.dkr.ecr.us-east-1.amazonaws.com/kanopy-session-backend:latest
-#     env:
-#       # MongoDB connection (from Kubernetes secret)
-#       - name: MONGODB_URI
-#         valueFrom:
-#           secretKeyRef:
-#             name: session-temp-kanopy
-#             key: MONGODB_URI
-
-#       - name: DATABASE_NAME
-#         valueFrom:
-#           secretKeyRef:
-#             name: session-temp-kanopy
-#             key: DATABASE_NAME
-
-#       # Voyage AI API Key (embeddings)
-#       - name: VOYAGE_API_KEY
-#         valueFrom:
-#           secretKeyRef:
-#             name: session-temp-kanopy
-#             key: VOYAGE_API_KEY
+# Backend sidecar (the image and port are set by .drone.yml). Read-only API: DATA_SOURCE=mongo makes it
+# read the collections filled by scripts.load_to_atlas, never the Kaggle files.
+# Secret `agentic-demand-forecasting-secrets` (keys MONGODB_URI, DATABASE_NAME) is created by the operator:
+# use a database user with read-only access to the demo database.
+sidecarContainers:
+  - name: backend
+    image: 795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/agentic-demand-forecasting-backend:latest
+    ports:
+      - containerPort: 8000
+        name: backend
+    env:
+      - name: DATA_SOURCE
+        value: "mongo"
+      - name: APP_NAME
+        value: "agentic-demand-forecasting"
+      - name: MONGODB_URI
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: MONGODB_URI
+      - name: DATABASE_NAME
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: DATABASE_NAME
 
 ## ----------------------------- Cloud Specific Configurations -----------------------------
 
-# Add IRSA configuration here, role here gives access to bedrock, s3, aws secrets manager
+# IRSA role (no AWS services are used by this app; kept because the chart expects a service account)
 serviceAccount:
   enabled: true
   irsa:
     accountId: "275662791714"
     roleName: "kanopy-staging-cicd-irsa"
-
-## For GCP this, example setup here is for manufacturing
-
-# serviceAccount:
-#  enabled: true
-#  name: <service-account> # commit and helm should create Service account
-# ## kubectl get pods -n ${KSA_NAMESPACE} -o jsonpath='{.items[0].spec.serviceAccountName}' | grep <demo-pod-name>
-
-# # Mount GCP credential config and service account token
-# extraVolumes:
-#  - name: gcp-creds
-#    configMap:
-#      name: <config-map-name>
-#  - name: gcp-token
-#    projected:
-#      sources:
-#      - serviceAccountToken:
-#          path: token
-#          expirationSeconds: 3600
-#          audience: "//iam.googleapis.com/projects/<USER_PROJECT_NUMBER>/locations/global/workloadIdentityPools/<WIF_POOL_ID>/providers/<WIF_PROVIDER_ID>"
-
-# extraVolumeMounts:
-#  - name: gcp-creds
-#    mountPath: /etc/gcp
-#    readOnly: true
-#  - name: gcp-token
-#    mountPath: /var/run/service-account
-#    readOnly: true

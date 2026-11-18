@@ -1,7 +1,6 @@
 import { GRID_COLOR, LINE_WIDTH, LIVE_SERIES, TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/const/chart";
 import { LIVE_LINE_KEYS } from "@/lib/const/liveDemo";
 import { formatSales } from "@/lib/utils/forecastChart";
-import { formatSignedPercent } from "@/lib/utils/liveDemo";
 
 const SERIES_BY_LINE = Object.fromEntries(LIVE_SERIES.map((series) => [series.key, series]));
 
@@ -13,13 +12,13 @@ const SERIES_BY_LINE = Object.fromEntries(LIVE_SERIES.map((series) => [series.ke
 export default function Scoreboard({ rmse, scoredWeeks }) {
   return (
     <section className="flex flex-col gap-2 text-sm" aria-label="Scoreboard">
-      <h3 className="font-semibold">Running error so far</h3>
+      <h3 className="font-semibold">Running error vs. actual sales</h3>
+      <p style={{ color: TEXT_SECONDARY }}>RMSE in sales units. Lower is better.</p>
       <table className="w-full tabular-nums">
         <tbody>
           {LIVE_LINE_KEYS.map((key) => {
             const series = SERIES_BY_LINE[key];
             const value = rmse?.[key];
-            const base = rmse?.baseline;
             return (
               <tr key={key} style={{ borderBottom: `1px solid ${GRID_COLOR}` }}>
                 <td className="py-2">
@@ -33,9 +32,6 @@ export default function Scoreboard({ rmse, scoredWeeks }) {
                 </td>
                 <td className="py-2 text-right font-semibold" style={{ color: TEXT_PRIMARY }}>
                   {value == null ? "—" : formatSales(value)}
-                </td>
-                <td className="py-2 text-right" style={{ color: TEXT_SECONDARY }}>
-                  {value == null || key === "baseline" ? "" : `${formatSignedPercent((value / base - 1) * 100)} vs baseline`}
                 </td>
               </tr>
             );

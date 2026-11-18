@@ -13,13 +13,33 @@ export const formatSignedPercent = (value) => {
 };
 
 /**
- * Chart rows for a fixed x-axis: every week of the window, with values only for weeks revealed so far.
+ * Chart rows for a fixed x-axis, with forecasts visible one week ahead of actuals.
  * @param weekStarts all week-start dates of the window (config.week_starts)
- * @param rows revealed-or-pending rows from the replay, in week order
- * @param revealed how many weeks to show
+ * @param rows completed rows from the replay, in week order
+ * @param revealed how many weeks of actuals to show
+ * @param pending the undecided prompt after the last completed row, or null
  */
-export const buildLiveRows = (weekStarts, rows, revealed) =>
-  weekStarts.map((week, index) => (index < revealed ? rows[index] : { week_start: week }));
+export const buildLiveRows = (weekStarts, rows, revealed, pending) =>
+  weekStarts.map((week, index) => {
+    if (index < revealed) return rows[index];
+    if (index !== revealed || revealed === 0) return { week_start: week };
+
+    const next = rows[index];
+    if (next) {
+      const { agent, fixed, alone, assisted } = next;
+      return { week_start: week, forecast_only: true, agent, fixed, alone, assisted };
+    }
+    if (pending?.week_index === index) {
+      return {
+        week_start: week,
+        forecast_only: true,
+        agent: pending.agent_forecast,
+        fixed: pending.fixed_forecast,
+        alone: pending.alone_forecast,
+      };
+    }
+    return { week_start: week };
+  });
 
 /**
  * Feed entries for the weeks revealed so far, newest first. Never mentions the competitor: the agent's
@@ -44,7 +64,7 @@ export const buildFeed = (rows, revealed) => {
       entries.push({
         key: `${row.week_start}-alone`,
         tone: "alone",
-        text: `Rule consultant ${adjusted ? "adjusted" : "held"} (drift ${drift.toFixed(1)}%)`,
+        text: `Consultant alone ${adjusted ? "adjusted" : "held"} (drift ${drift.toFixed(1)}%)`,
       });
     }
     if (row.assisted_decision) {
@@ -72,11 +92,14 @@ export const countScoredWeeks = (rows, revealed) => rows.slice(0, revealed).filt
  * @param rmse final cumulative RMSE per line `{ baseline, agent, alone, assisted }`
  */
 export const describeOutcome = (rmse) => {
-  const vsAlone = (rmse.assisted / rmse.alone - 1) * 100;
-  const vsAgent = (rmse.assisted / rmse.agent - 1) * 100;
-  const direction = vsAlone <= 0 ? "lower" : "higher";
-  const agentDirection = vsAgent <= 0 ? "below" : "above";
-  return `With the agent's input, your forecast's error was ${Math.abs(Math.round(vsAlone))}% ${direction} than the consultant alone, and ${Math.abs(Math.round(vsAgent))}% ${agentDirection} the agent on its own.`;
+  const compare = (reference, label) => {
+    if (rmse.assisted === reference) return `tied with ${label}`;
+    if (reference === 0) return `higher than ${label}`;
+    const difference = Math.round(Math.abs((rmse.assisted / reference - 1) * 100));
+    if (difference === 0) return `about the same as ${label}`;
+    return `${difference}% ${rmse.assisted < reference ? "lower" : "higher"} than ${label}`;
+  };
+  return `Your forecast error was ${compare(rmse.alone, "the consultant working alone")} and ${compare(rmse.agent, "the agent on its own")}.`;
 };
 
 /**

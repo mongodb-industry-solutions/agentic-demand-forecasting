@@ -8,7 +8,12 @@ import { formatSignedPercent } from "@/lib/utils/liveDemo";
 const REASON_TEXT = {
   scheduled: "Monthly review",
   agent_flag: "Agent alert: its event check raised a flag. It suggests reviewing now.",
-  agent_gap: "Agent alert: its forecast has moved away from yours.",
+  agent_gap: "Agent alert: the gap between your published forecast and the agent's next-week forecast is large enough to review.",
+};
+
+const ALPHA_REASON = {
+  event_flag: "the agent flagged a change",
+  sustained_drop: "sales were more than 5% below the store's fitted forecast for at least two consecutive weeks",
 };
 
 /**
@@ -26,6 +31,7 @@ export default function DecisionPrompt({ prompt, isBusy, onDecide, onAutopilot }
   const metricLabel = prompt.metric === "mape" ? "average miss" : "lean";
   // Before the event the agent has not started learning, and right after an Adjust it equals yours.
   const agentAgrees = formatSales(prompt.agent_forecast) === formatSales(prompt.published);
+  const model = prompt.agent_model;
 
   return (
     <section
@@ -35,7 +41,7 @@ export default function DecisionPrompt({ prompt, isBusy, onDecide, onAutopilot }
     >
       <header>
         <h3 className="font-semibold" style={{ color: TEXT_PRIMARY }}>
-          Week of {formatDate(prompt.week_start)}: your call
+          Forecast for the week of {formatDate(prompt.week_start)}: your call
         </h3>
         <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
           {REASON_TEXT[prompt.reason]}
@@ -44,14 +50,14 @@ export default function DecisionPrompt({ prompt, isBusy, onDecide, onAutopilot }
 
       <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
         <div>
-          <dt style={{ color: TEXT_SECONDARY }}>Your forecast now</dt>
+          <dt style={{ color: TEXT_SECONDARY }}>Your current forecast</dt>
           <dd className="text-xl font-semibold">{formatSales(prompt.published)}</dd>
           <dd style={{ color: TEXT_SECONDARY }}>
             {prompt.weeks_since_last} {prompt.weeks_since_last === 1 ? "week" : "weeks"} since your last call
           </dd>
         </div>
         <div>
-          <dt style={{ color: TEXT_SECONDARY }}>Agent says</dt>
+          <dt style={{ color: TEXT_SECONDARY }}>Agent&apos;s forecast for next week</dt>
           <dd className="text-xl font-semibold">{formatSales(prompt.agent_forecast)}</dd>
           <dd style={{ color: TEXT_SECONDARY }}>
             {agentAgrees ? "Same as yours, nothing to change" : `${formatSignedPercent(prompt.change_pct_if_adjusted)} vs yours`}
@@ -62,11 +68,19 @@ export default function DecisionPrompt({ prompt, isBusy, onDecide, onAutopilot }
           <dt style={{ color: TEXT_SECONDARY }}>How far off you have been ({metricLabel})</dt>
           <dd className="text-xl font-semibold">{prompt.drift_pct.toFixed(1)}%</dd>
           <dd style={{ color: TEXT_SECONDARY }}>
-            The rule reacts above {prompt.threshold_pct.toFixed(1)}% and says{" "}
-            <strong style={{ color: TEXT_PRIMARY }}>{ruleSaysAdjust ? "adjust" : "hold"}</strong>
+            The rule recommends <strong style={{ color: TEXT_PRIMARY }}>{ruleSaysAdjust ? "Adjust" : "Hold"}</strong>{" "}
+            for your forecast (threshold: {prompt.threshold_pct.toFixed(1)}%). You can choose either.
           </dd>
         </div>
       </dl>
+
+      {model && (
+        <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
+          {model.alpha > model.base_alpha
+            ? `The agent is using alpha ${model.alpha.toFixed(2)} instead of ${model.base_alpha.toFixed(2)} because ${ALPHA_REASON[model.reason]}. This gives the latest sales more weight.`
+            : `The agent is using the store's fitted alpha (${model.base_alpha.toFixed(2)}) for next week.`}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="primary" onClick={handleAdjust} disabled={isBusy}>
@@ -78,7 +92,7 @@ export default function DecisionPrompt({ prompt, isBusy, onDecide, onAutopilot }
           Hold at {formatSales(prompt.published)}
         </Button>
         <Button size="small" onClick={onAutopilot} disabled={isBusy}>
-          Let the rule decide the rest
+          Follow the rule&apos;s advice at all remaining prompts
         </Button>
       </div>
     </section>

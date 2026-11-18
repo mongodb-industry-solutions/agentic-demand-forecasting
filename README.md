@@ -38,7 +38,7 @@ Each is reported over all scored weeks and over **normal weeks** only (the store
 - **Frontend:** Next.js with LeafyGreen UI and Recharts, with tabs for:
   - **Forecast dashboard:** store selector, line chart (actual, baseline, agentic, event marker), RMSE/MAPE cards and a table view.
   - **Consultant sweep:** how sensitive the consultant's result is to its settings.
-  - **Live demo:** weeks arrive one at a time. You play the consultant (Adjust or Hold) with the agent's input, against the rule consultant alone, the agent alone and a faint baseline. The competitor opening stays hidden until the end summary. The window is 12 pre-event weeks plus 28 scored weeks.
+  - **Live demo:** weeks arrive one at a time. **Agentic** forecasts one week ahead and updates weekly after the event flag. **Consultant alone** simulates an unassisted consultant who reviews roughly once a month. On **Consultant + agent**, you see the agent's forecast and choose Adjust or Hold at scheduled reviews and when an agent alert suggests reviewing sooner. The competitor opening stays hidden until the end summary. The window is 12 pre-event weeks plus 28 scored weeks.
 - **Pre-computed, deterministic:** results exist for the 2 selected stores (**882** and **685**; other stores return 404). The agent side of the live demo is replayed deterministically, not run through LangGraph per week.
 
 ## Tech Stack

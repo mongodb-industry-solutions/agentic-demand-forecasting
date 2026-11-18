@@ -3,6 +3,9 @@
 Run (from backend/): uv run --group analysis --with pytest pytest tests
 """
 
+import json
+import sys
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -10,6 +13,7 @@ import pytest
 from analysis.baseline import fit_ses, run_baseline
 from analysis.consultant import consultant_forecast, review_offsets, run_consultant
 from analysis.events import with_windows
+from scripts import consultant_sweep
 
 START = pd.Timestamp("2014-01-06")  # a Monday
 
@@ -95,3 +99,22 @@ def test_bad_inputs_rejected():
         consultant_forecast(pre, post, START, metric="rmse")
     with pytest.raises(ValueError):
         consultant_forecast(pre, post, START, threshold=-1)
+
+
+@pytest.mark.parametrize(("baseline_store", "baseline_rmse", "display"), [(1, 1234.5, "1,234"), (2, None, "N/A")])
+def test_sweep_writes_results_when_reference_missing(tmp_path, monkeypatch, capsys, baseline_store, baseline_rmse, display):
+    series = make_series().assign(Store=1)
+    events = make_event(series).to_frame().T
+    (tmp_path / "baseline_results.json").write_text(json.dumps({"stores": [{"store": baseline_store, "rmse": 1234.5}]}))
+    out = tmp_path / "consultant_sweep.json"
+    monkeypatch.setattr(consultant_sweep, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(consultant_sweep, "load_inputs", lambda *_: (series, events))
+    monkeypatch.setattr(sys, "argv", ["consultant_sweep", "--stores", "1", "--seeds", "1", "--metric", "mape", "--out", str(out)])
+
+    consultant_sweep.main()
+
+    assert f"baseline RMSE {display}, agentic RMSE N/A" in capsys.readouterr().out
+    result, = json.loads(out.read_text())["stores"]
+    assert result["baseline_rmse"] == baseline_rmse
+    assert result["agentic_rmse"] is None
+    assert result["by_threshold"]

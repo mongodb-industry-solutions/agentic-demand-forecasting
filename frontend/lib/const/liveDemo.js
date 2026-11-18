@@ -10,7 +10,7 @@ export const AUTOPILOT_DELAY_MS = 450; // so each automatic decision is visible 
 export const FEED_LIMIT = 60;
 
 /** Order and wording of the lines in the scoreboard and summary. */
-export const LIVE_LINE_KEYS = ["baseline", "agent", "alone", "assisted"];
+export const LIVE_LINE_KEYS = ["baseline", "agent", "fixed", "alone", "assisted"];
 
 export const STATUS = {
   IDLE: "idle",

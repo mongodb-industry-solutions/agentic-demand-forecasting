@@ -1,6 +1,6 @@
 """Checks for analysis/replay.py on synthetic series (no dataset needed).
 
-Run (from backend/): uv run --group analysis --with pytest pytest tests
+Run (from backend/): uv run --group analysis --group agentic --with pytest pytest tests
 """
 
 import numpy as np
@@ -50,19 +50,22 @@ def test_runs_to_the_end_when_every_prompt_is_decided():
     assert set(result["summary"]["rmse"]) == set(LINES)
 
 
-def test_incremental_client_loop_matches_a_single_run():
-    direct = run(decide=follow_rule, seed=4)
-    stepped = drive_like_a_client(follow_rule, seed=4)
+@pytest.mark.parametrize("adaptive", [False, True])
+def test_incremental_client_loop_matches_a_single_run(adaptive):
+    direct = run(decide=follow_rule, seed=4, adaptive_alpha=adaptive)
+    stepped = drive_like_a_client(follow_rule, seed=4, adaptive_alpha=adaptive)
     assert direct["rows"] == stepped["rows"] and direct["summary"] == stepped["summary"]
 
 
 @pytest.mark.parametrize("cut", [20, 28, 36])
-def test_replay_is_causal(cut):
+@pytest.mark.parametrize("adaptive", [False, True])
+def test_replay_is_causal(cut, adaptive):
     """Changing sales from window week `cut` on must not change anything shown before it."""
     series = make_series()
     altered = series.copy()
     altered.loc[WINDOW_START + cut:, "Sales"] *= 3
-    a, b = run(series, seed=2)["rows"], run(altered, seed=2)["rows"]
+    a = run(series, seed=2, adaptive_alpha=adaptive)["rows"]
+    b = run(altered, seed=2, adaptive_alpha=adaptive)["rows"]
     assert a[:cut] == b[:cut]
 
 
@@ -140,24 +143,24 @@ def test_assistance_helps_on_a_clear_level_shift_with_the_same_model(monkeypatch
     assert alone["assisted"] <= alone["alone"]
 
 
-def test_adaptive_alpha_reacts_to_a_flag_and_a_sustained_drop_not_an_isolated_miss(monkeypatch):
+def test_feedback_agent_chooses_alpha_from_errors_and_consultants_use_separate_models(monkeypatch):
     monkeypatch.setattr("analysis.replay.fit_ses", lambda _sales: {"level": 100.0, "alpha": 0.2})
     monkeypatch.setattr("analysis.replay.FIXED_TRACK_TEST_ALPHA", 1.0)
     series = make_series()
-    series.loc[WINDOW_START + 12:, "Sales"] = [60, 100, 60, 60, 100] + [100] * 36
+    series.loc[WINDOW_START + 12:, "Sales"] = [60] * 41
     settings = {"decide": always("adjust"), "jitter_days": 0, "threshold": 10}
     fixed = run(series, **settings)
     adaptive = run(series, **settings, adaptive_alpha=True)
     rows = adaptive["rows"]
 
-    assert [row["agent_model"]["reason"] for row in rows[13:18]] == [
-        "event_flag", "normal", "normal", "sustained_drop", "normal",
-    ]
-    assert rows[13]["agent_model"]["alpha"] == rows[16]["agent_model"]["alpha"] == 0.75
-    assert rows[15]["agent_model"]["alpha"] == 0.2
-    assert rows[13]["agent"] == rows[13]["assisted"] == 70
+    assert rows[13]["agent_model"]["reason"] == "warming_up"
+    assert rows[13]["agent_model"]["alpha"] == 0.2
+    assert rows[14]["agent_model"]["alpha"] == 0.9
+    assert rows[14]["agent_model"]["reason"] == "recent_error"
+    assert rows[14]["agent"] == pytest.approx(63.2)
+    assert rows[14]["assisted"] == rows[14]["agent"]
     assert rows[13]["fixed"] == rows[12]["actual"] == 60
-    assert rows[14]["fixed"] == rows[13]["actual"] == 100
+    assert rows[14]["fixed"] == rows[13]["actual"] == 60
     assert fixed["rows"][13]["agent"] == 92
     assert rows[16]["alone_review"]["adjusted"]  # a shared scheduled review
     assert rows[16]["alone"] == rows[16]["fixed"]
@@ -173,7 +176,7 @@ def test_adaptive_prompt_explains_forecast_without_using_target_week_sales():
 
     series = make_series()
     pending = run(series, decide=stop_at_alert, adaptive_alpha=True)["pending"]
-    assert pending["agent_model"]["reason"] == "event_flag"
+    assert pending["agent_model"]["reason"] == "warming_up"
     next_row = run(series, adaptive_alpha=True)["rows"][pending["week_index"]]
     assert pending["agent_model"] == next_row["agent_model"]
     assert pending["fixed_forecast"] == next_row["fixed"]
@@ -185,3 +188,43 @@ def test_adaptive_prompt_explains_forecast_without_using_target_week_sales():
 def test_bad_action_rejected():
     with pytest.raises(ValueError):
         run(decide=always("maybe"))
+
+
+def test_feedback_graph_reduces_alpha_on_noisy_sales_and_only_keeps_recent_errors():
+    from agentic.feedback import ERROR_WINDOW, build_feedback_graph, initial_feedback_state
+
+    graph = build_feedback_graph()
+    state = initial_feedback_state(0.2, 100.0)
+    for actual in [60.0] * 6:
+        state = graph.invoke({**state, "actual": actual})
+    fast_alpha = state["alpha"]
+    for actual in [20.0, 100.0] * 5:
+        state = graph.invoke({**state, "actual": actual})
+
+    assert fast_alpha == 0.9
+    assert state["alpha"] < fast_alpha
+    assert all(len(candidate["errors"]) == ERROR_WINDOW for candidate in state["candidates"])
+    best = min(state["scores"], key=lambda score: score["rmse"])
+    assert state["alpha"] == best["alpha"]
+
+
+def test_replay_endpoint_returns_feedback_metadata_and_accepts_prior_decisions(monkeypatch):
+    import json
+
+    from api import replay
+
+    series = make_series().assign(Store=1)
+    event = make_event(series)
+    monkeypatch.setattr(replay, "read_results", lambda _: {1: {"event_date": str(event["CompetitionOpenDate"].date())}})
+    monkeypatch.setattr(replay, "weekly_actuals", lambda: series)
+    params = {"store_id": 1, "threshold": None, "jitter_seed": 0, "metric": "mape", "forecast_mode": "adaptive"}
+    result = replay.get_replay(decisions="", **params)
+    decisions = []
+    while result["pending"] is not None:
+        prompt = result["pending"]
+        decisions.append(f"{prompt['week_index']}:a")
+        result = replay.get_replay(decisions=",".join(decisions), **params)
+
+    assert result["config"]["forecast_mode"] == "adaptive"
+    assert any(row["agent_model"]["scored_weeks"] > 1 for row in result["rows"])
+    json.dumps(result, allow_nan=False)

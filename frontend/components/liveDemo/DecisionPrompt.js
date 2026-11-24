@@ -11,11 +11,6 @@ const REASON_TEXT = {
   agent_gap: "Agent alert: the gap between your published forecast and the agent's next-week forecast is large enough to review.",
 };
 
-const ALPHA_REASON = {
-  event_flag: "the agent flagged a change",
-  sustained_drop: "sales were more than 5% below the store's fitted forecast for at least two consecutive weeks",
-};
-
 /**
  * The presenter's decision card: what the forecast has done, what the agent says, what the rule
  * advises, and the two choices. Adjust shows what it would change before it is clicked.
@@ -76,9 +71,9 @@ export default function DecisionPrompt({ prompt, isBusy, onDecide, onAutopilot }
 
       {model && (
         <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
-          {model.alpha > model.base_alpha
-            ? `The agent is using alpha ${model.alpha.toFixed(2)} instead of ${model.base_alpha.toFixed(2)} because ${ALPHA_REASON[model.reason]}. This gives the latest sales more weight.`
-            : `The agent is using the store's fitted alpha (${model.base_alpha.toFixed(2)}) for next week.`}
+          {model.reason === "recent_error"
+            ? `The LangGraph agent selected alpha ${model.alpha.toFixed(2)} using candidate forecast errors over the last ${model.scored_weeks} observed weeks. Fitted alpha: ${model.base_alpha.toFixed(2)}. Higher alpha gives recent sales more weight.`
+            : `The agent is collecting feedback and keeping the fitted alpha (${model.base_alpha.toFixed(2)}). Candidates need different past predictions before their errors can distinguish them.`}
         </p>
       )}
 

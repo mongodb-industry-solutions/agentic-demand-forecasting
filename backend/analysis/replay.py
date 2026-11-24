@@ -3,13 +3,13 @@
 Lines (all start from the same pre-event SES level, fitted on all pre-event weeks like the pipelines):
 - baseline: that level, flat.
 - fixed: the weekly SES level with a constant alpha, used by the unassisted consultant.
-- agent: the SES level, updated each week after the event. Adaptive mode can raise alpha after the
-  event flag or consecutive sales misses; the unassisted consultant still uses fixed alpha.
+- agent: the SES level, updated each week after the event. Adaptive mode uses a LangGraph agent
+  to choose alpha from recent forecast errors; the unassisted consultant still uses fixed alpha.
 - alone: the automatic consultant rule on a monthly clock with jitter, with no agent input.
 - assisted: a human consultant with the agent's input. Same monthly clock, plus weekly "agent alerts":
   when the agent flags the event, and when its forecast gap crosses the threshold or widens materially
   since the last decision. At each prompt the human chooses `adjust` (publish the agent's level) or
-  `hold`. In fixed mode both consultants adopt the same forecast when they adjust in the same week.
+  `hold`. Adjust adopts the agent's forecast; the unassisted consultant uses the fixed-alpha forecast.
 
 The replay is a pure function of (data, settings, decisions). `run_replay` runs week by week until the
 assisted line needs a decision it has not been given, and returns only actuals before that point.
@@ -40,9 +40,6 @@ POST_WEEKS = 28
 LINES = ("baseline", "fixed", "agent", "alone", "assisted")
 ACTIONS = ("adjust", "hold")
 FIXED_TRACK_TEST_ALPHA = 0.10
-RESPONSIVE_ALPHA = 0.40
-LOW_SALES_FRACTION = 0.95
-LOW_SALES_WEEKS = 2
 
 
 def build_window(series: pd.DataFrame, event: pd.Series, pre_weeks: int, post_weeks: int) -> dict:
@@ -76,20 +73,24 @@ def tracked_levels(actual: np.ndarray, alpha: float, level0: float, event_week: 
 
 
 def adaptive_levels(actual: np.ndarray, fixed: np.ndarray, base_alpha: float, event_week: int):
-    """Forecast each week using the previous actual and record the reason for its alpha."""
+    """Run the feedback graph once per observed week, without exposing future sales to its tools."""
+    from agentic.feedback import build_feedback_graph, initial_feedback_state
+
+    graph = build_feedback_graph()
+    state = initial_feedback_state(base_alpha, float(fixed[0]))
     tracked = fixed.copy()
-    model = [{"base_alpha": base_alpha, "alpha": base_alpha, "reason": "normal"} for _ in actual]
-    low_sales_streak = 0
+    model = [
+        {"base_alpha": base_alpha, "alpha": base_alpha, "reason": "waiting_for_observations",
+         "scored_weeks": 0, "scores": []}
+        for _ in actual
+    ]
     for i in range(event_week, len(actual) - 1):
-        low_sales_streak = low_sales_streak + 1 if actual[i] < LOW_SALES_FRACTION * fixed[i] else 0
-        reason = "normal"
-        if i == event_week:
-            reason = "event_flag"
-        elif low_sales_streak >= LOW_SALES_WEEKS:
-            reason = "sustained_drop"
-        alpha = base_alpha if reason == "normal" else max(base_alpha, RESPONSIVE_ALPHA)
-        tracked[i + 1] = alpha * actual[i] + (1 - alpha) * tracked[i]
-        model[i + 1] = {"base_alpha": base_alpha, "alpha": alpha, "reason": reason}
+        state = graph.invoke({**state, "actual": float(actual[i])})
+        tracked[i + 1] = state["level"]
+        model[i + 1] = {
+            "base_alpha": base_alpha, "alpha": state["alpha"], "reason": state["reason"],
+            "scored_weeks": state["scored_weeks"], "scores": state["scores"],
+        }
     return tracked, model
 
 

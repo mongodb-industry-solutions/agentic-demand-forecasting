@@ -51,6 +51,12 @@ def get_replay(
     except ImportError:
         raise HTTPException(503, "The replay needs the analysis dependency group (pandas).")
 
+    if forecast_mode == "adaptive":
+        try:
+            from agentic.feedback import build_feedback_graph
+        except ImportError as exc:
+            raise HTTPException(503, "Adaptive forecasting needs the agentic dependency group (LangGraph).") from exc
+
     baseline = read_results("baseline")  # which stores and event dates exist
     if store_id not in baseline:
         raise HTTPException(404, f"No results for store {store_id}.")

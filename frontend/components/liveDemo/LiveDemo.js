@@ -56,8 +56,8 @@ export default function LiveDemo() {
         <H2>Forecasting through a shock</H2>
         <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
           Sales arrive one week at a time. Forecasts appear before the sales they predict. The
-          approaches differ in when they publish a new forecast. Adaptive mode also lets the agent
-          give recent sales more weight.
+          approaches differ in when they publish a new forecast. In Adaptive mode, a LangGraph agent
+          chooses alpha using recent forecast errors, not preset sales-drop triggers.
         </p>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm" style={{ color: TEXT_SECONDARY }}>
           <li>

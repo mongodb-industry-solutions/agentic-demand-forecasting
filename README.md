@@ -27,7 +27,8 @@ Each is reported over all scored weeks and over **normal weeks** only (the store
 - **Simulated consultant:** the same smoothing model, but a person-like rule decides when to update it: a monthly review that adjusts only when the forecast has drifted past a threshold, with timing jitter. Defaults are documented in `backend/analysis/consultant.py`, not tuned. A sweep over thresholds and jitter seeds shows the result does not depend on one lucky setting.
 - **Agent long-term memory:** `langgraph-store-mongodb` gives a cross-run key/value store in the `agent_memory` collection. It is infrastructure only: no agent reads or writes it yet.
 - All pipelines write the same JSON format to `backend/data/outputs/` (gitignored). Details and the results table are in [backend/data/README.md](backend/data/README.md).
-- **What the agent adds:** mostly timing. It uses the same smoothing method as the consultant, and being told about the event earlier is worth roughly 3-4% RMSE over the consultant alone. The demo does not claim more than that.
+- **What the agent adds:** the offline comparison isolates earlier updates using the same smoothing method.
+  The live demo's opt-in Adaptive mode additionally chooses alpha from recent forecast errors.
 
 ## High Level Architecture
 
@@ -35,11 +36,15 @@ Each is reported over all scored weeks and over **normal weeks** only (the store
   - `GET /api/forecast/{store_id}`: stored baseline and agentic results merged with the store's weekly actuals.
   - `GET /api/consultant-sweep` and `/api/consultant-sweep/curve`: the consultant's RMSE across thresholds and jitter seeds.
   - `GET /api/replay`: the live demo. It is stateless: the browser sends the decisions made so far (`decisions=16:a,20:h`, a = adjust, h = hold), and the backend replays from the start and returns only the weeks up to the next undecided prompt, so the browser never sees future weeks.
-- **Frontend:** Next.js with LeafyGreen UI and Recharts, with tabs for:
+- **Frontend:** Next.js with LeafyGreen UI and Recharts. The single-screen overview at `/` explains
+  the gap between scheduled forecast updates, how the agent raises alerts, and the technologies used,
+  labeling each capability as in the demo, partly built, or next (content in `frontend/lib/const/landing.js`). The demo at `/demo` has tabs for:
   - **Forecast dashboard:** store selector, line chart (actual, baseline, agentic, event marker), RMSE/MAPE cards and a table view.
   - **Consultant sweep:** how sensitive the consultant's result is to its settings.
   - **Live demo:** weeks arrive one at a time. **Agentic** forecasts one week ahead and updates weekly after the event flag. **Consultant alone** simulates an unassisted consultant who reviews roughly once a month. On **Consultant + agent**, you see the agent's forecast and choose Adjust or Hold at scheduled reviews and when an agent alert suggests reviewing sooner. The competitor opening stays hidden until the end summary. The window is 12 pre-event weeks plus 28 scored weeks.
-- **Pre-computed, deterministic:** results exist for the 2 selected stores (**882** and **685**; other stores return 404). The agent side of the live demo is replayed deterministically, not run through LangGraph per week.
+- **Deterministic:** stored pipeline results exist for the 2 selected stores (**882** and **685**;
+  other stores return 404). The live demo recomputes forecasts during replay; Adaptive mode invokes
+  its feedback LangGraph once per observed week, without an LLM.
 
 ## Tech Stack
 
@@ -79,7 +84,17 @@ uv run --group analysis python -m scripts.compare_pipelines   # optional: prints
 
 The agentic script needs `MONGODB_URI` and `DATABASE_NAME` in `backend/.env`. To check that the Mongo memory store works (prints keys and counts only, never values): `uv run --group agentic python -m scripts.memory_smoke_test`.
 
-Run the backend tests from `backend/`: `uv run --group analysis --with pytest pytest tests`.
+Run the backend tests from `backend/`: `uv run --group analysis --group agentic --with pytest pytest tests`.
+
+In the Live Demo, **Agent forecast > Adaptive** runs a deterministic LangGraph workflow:
+`score_candidates -> select_alpha -> forecast`. Each observed week scores the predictions previously
+made by candidate alphas (0.1, 0.3, 0.5, 0.7, 0.9, plus the store's fitted alpha). The agent chooses
+the lowest RMSE over at most four recent observed weeks, keeping the previous alpha on ties, then
+uses the chosen alpha to update its own forecast for next week. It starts with fitted alpha while
+candidate predictions are identical. Higher alpha is not automatically better, and improved RMSE
+is not guaranteed. The graph uses LangChain tools, without an LLM, external API, or MongoDB connection.
+Consultant alone keeps its fixed-alpha forecast; Consultant + agent can adopt the adaptive forecast.
+This live workflow is separate from the offline, MongoDB-checkpointed forecasting pipeline.
 
 ### 2. Backend
 
@@ -89,10 +104,11 @@ From the root directory (where the `makefile` is):
 make uv_init
 make uv_sync
 cd backend
-uv run --group analysis uvicorn main:app --host 0.0.0.0 --port 8000
+uv run --group analysis --group agentic uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-The API will be available at http://localhost:8000. The `analysis` group is required because the forecast endpoint reads the weekly actuals with pandas.
+The API will be available at http://localhost:8000. The `analysis` group supplies pandas; the `agentic`
+group supplies LangGraph for Adaptive mode. Fixed mode does not require the `agentic` group.
 
 **Note:** if port 8000 is already in use (for example, by Docker containers), stop them with `make clean` or use another port such as `--port 8001`, and set `BACKEND_URL` for the frontend to match.
 
@@ -104,7 +120,7 @@ npm install
 npm run dev
 ```
 
-The UI will be available at http://localhost:3000 (or pass `--port`, e.g. `npx next dev --port 3100`). It calls the backend at `BACKEND_URL` (default `http://localhost:8000`).
+The overview page will be available at http://localhost:3000 and the demo at http://localhost:3000/demo (or pass `--port`, e.g. `npx next dev --port 3100`). It calls the backend at `BACKEND_URL` (default `http://localhost:8000`).
 
 Don't run `next build` while the dev server is up: it overwrites `.next` and breaks the running server. If the UI misbehaves after a restart, stop the server, delete `frontend/.next` and start again.
 

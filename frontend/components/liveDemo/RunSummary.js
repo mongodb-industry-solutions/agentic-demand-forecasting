@@ -8,8 +8,9 @@ import { countAgreements, describeOutcome } from "@/lib/utils/liveDemo";
  * End-of-run reveal: when the competitor actually opened, how the run read, and each of the
  * presenter's calls next to what the rule advised.
  * @param summary the replay's summary `{ event_date, rmse, scored_weeks, decisions }`
+ * @param forecastMode the run's forecast mode
  */
-export default function RunSummary({ summary }) {
+export default function RunSummary({ summary, forecastMode }) {
   const { agreed, total } = countAgreements(summary.decisions);
 
   return (
@@ -29,9 +30,10 @@ export default function RunSummary({ summary }) {
       </header>
       <p>{describeOutcome(summary.rmse)}</p>
       <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
-        The agent's help was mostly timing: it flagged the change the week it happened and offered its
-        forecast as a ready answer, rather than a better method. You matched the rule on {agreed} of{" "}
-        {total} calls.
+        {forecastMode === "adaptive"
+          ? "This run compares both review timing and how much weight the forecast gives recent sales."
+          : "Consultant alone uses the fixed-alpha forecast, while Agentic uses the store's fitted alpha."}
+        {" "}You followed the rule&apos;s advice on {agreed} of {total} calls.
       </p>
 
       <div className="overflow-auto max-h-64 text-sm">
@@ -41,7 +43,7 @@ export default function RunSummary({ summary }) {
               <th className="py-1 font-semibold">Week of</th>
               <th className="py-1 font-semibold">Prompt</th>
               <th className="py-1 font-semibold">Drift</th>
-              <th className="py-1 font-semibold">Rule said</th>
+              <th className="py-1 font-semibold">Rule advice</th>
               <th className="py-1 font-semibold">You did</th>
             </tr>
           </thead>

@@ -30,6 +30,7 @@ export const LIVE_SERIES = [
   SERIES[0],
   { ...SERIES[1], width: 1, dash: "4 4" },
   { ...SERIES[2], key: "agent" }, // the replay calls this line "agent"; the static results call it "agentic"
+  { key: "fixed", label: "Fixed-alpha forecast", color: palette.yellow.dark2, dash: "5 3" },
   { key: "alone", label: "Consultant alone", color: palette.purple.dark2, curve: "stepAfter", dash: "6 4" },
   { key: "assisted", label: "Consultant + agent", color: palette.purple.base, curve: "stepAfter", width: 3 },
 ];

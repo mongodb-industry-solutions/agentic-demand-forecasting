@@ -21,9 +21,10 @@ const CODE_BY_ACTION = { adjust: "a", hold: "h" };
  * @param threshold deviation % for the rule and alerts, or null for the documented default
  * @param seed integer seed for review-timing jitter
  * @param metric "mape" or "bias"
+ * @param forecastMode "fixed" or "adaptive"
  * @returns `{ data }` (config, rows, pending prompt, summary) or `{ error }`
  */
-export async function getReplay({ storeId, decisions, threshold, seed, metric }) {
+export async function getReplay({ storeId, decisions, threshold, seed, metric, forecastMode }) {
   const isThresholdValid =
     threshold === null || (Number.isFinite(threshold) && threshold >= 0 && threshold <= API_THRESHOLD_MAX);
   const isSeedValid = Number.isInteger(seed) && seed >= SEED_MIN && seed <= SEED_MAX;
@@ -36,6 +37,7 @@ export async function getReplay({ storeId, decisions, threshold, seed, metric })
 
   if (!STORE_IDS.includes(storeId)) return { error: `Unknown store ${storeId}` };
   if (!METRICS.includes(metric)) return { error: `Unknown metric ${metric}` };
+  if (!["fixed", "adaptive"].includes(forecastMode)) return { error: "Invalid forecast mode" };
   if (!isThresholdValid || !isSeedValid || !areDecisionsValid) return { error: "Invalid replay settings" };
 
   return fetchBackend("/api/replay", {
@@ -44,5 +46,6 @@ export async function getReplay({ storeId, decisions, threshold, seed, metric })
     threshold,
     jitter_seed: seed,
     metric,
+    forecast_mode: forecastMode,
   });
 }

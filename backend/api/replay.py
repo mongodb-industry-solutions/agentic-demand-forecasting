@@ -1,8 +1,8 @@
 """Live-demo replay endpoint: the agent runs on its own, a human decides for the assisted consultant.
 
 Stateless: the browser sends the decisions made so far; the backend replays from the start and
-returns every week before the next undecided prompt (see analysis/replay.py). Weeks after that point
-are never sent, so the browser cannot see the future. Needs the `analysis` dependency group (pandas).
+returns every week before the next undecided prompt (see analysis/replay.py). The prompt can include
+forecasts for the upcoming week, but not its actual sales. Needs the `analysis` dependency group (pandas).
 """
 
 import re
@@ -40,8 +40,9 @@ def get_replay(
     threshold: float | None = Query(None, ge=0, le=MAX_THRESHOLD_PCT),
     jitter_seed: int = Query(0, ge=0, le=MAX_SEED),
     metric: Literal["mape", "bias"] = "mape",
+    forecast_mode: Literal["fixed", "adaptive"] = "fixed",
 ):
-    """Weeks revealed so far, the four forecast lines, running error, and the prompt awaiting a decision."""
+    """Weeks revealed so far, the five forecast lines, running error, and the prompt awaiting a decision."""
     try:
         import pandas as pd
 
@@ -49,6 +50,12 @@ def get_replay(
         from analysis.replay import run_replay
     except ImportError:
         raise HTTPException(503, "The replay needs the analysis dependency group (pandas).")
+
+    if forecast_mode == "adaptive":
+        try:
+            from agentic.feedback import build_feedback_graph
+        except ImportError as exc:
+            raise HTTPException(503, "Adaptive forecasting needs the agentic dependency group (LangGraph).") from exc
 
     baseline = read_results("baseline")  # which stores and event dates exist
     if store_id not in baseline:
@@ -67,7 +74,10 @@ def get_replay(
         return given.get(week)
 
     try:
-        result = run_replay(store_weekly, event, decide, threshold=threshold, metric=metric, seed=jitter_seed)
+        result = run_replay(
+            store_weekly, event, decide, threshold=threshold, metric=metric, seed=jitter_seed,
+            adaptive_alpha=forecast_mode == "adaptive",
+        )
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     if used != set(given):

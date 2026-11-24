@@ -8,9 +8,8 @@ RUN pip install uv
 # Copy project files
 COPY /backend/pyproject.toml ./
 
-# Install dependencies with uv. The API only reads (pymongo + pandas); the agentic group (LangGraph)
-# is for running the pipeline locally and is not installed here.
-RUN uv sync --no-dev --group analysis
+# Include LangGraph for the live demo's feedback-driven forecasting mode.
+RUN uv sync --no-dev --group analysis --group agentic
 
 # Copy the rest of the backend code
 COPY ./backend/ .

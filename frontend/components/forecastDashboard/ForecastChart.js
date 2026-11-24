@@ -55,13 +55,16 @@ const makeEndLabel = (text, lastIndex) =>
  * @param eventDate ISO date of the competitor opening
  * @param seriesDefs lines to draw, each `{ key, label, color, curve?, width?, dash?, dot? }`; defaults to actual / baseline / agentic
  * @param endLabels draw each line's name at its last point; turn off when lines end close together (the legend names them)
+ * @param hiddenSeries optional set of series keys to hide from the plot and tooltip
+ * @param onToggleSeries optional callback to enable toggles in the legend
  */
-export default function ForecastChart({ series, eventDate, seriesDefs = SERIES, endLabels = true }) {
+export default function ForecastChart({ series, eventDate, seriesDefs = SERIES, endLabels = true, hiddenSeries, onToggleSeries }) {
   const eventWeek = getEventWeek(series, eventDate);
+  const visibleSeries = hiddenSeries ? seriesDefs.filter((s) => !hiddenSeries.has(s.key)) : seriesDefs;
 
   return (
     <div className="flex flex-col gap-2">
-      <ChartLegend seriesDefs={seriesDefs} />
+      <ChartLegend seriesDefs={seriesDefs} hiddenSeries={hiddenSeries} onToggleSeries={onToggleSeries} />
       <div style={{ height: CHART_HEIGHT }}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={series} margin={{ top: 24, right: endLabels ? END_LABEL_MARGIN : 16, bottom: 0, left: 0 }}>
@@ -82,7 +85,7 @@ export default function ForecastChart({ series, eventDate, seriesDefs = SERIES, 
               axisLine={false}
               width={64}
             />
-            <Tooltip content={<ChartTooltip seriesDefs={seriesDefs} />} cursor={CURSOR} isAnimationActive={false} />
+            <Tooltip content={<ChartTooltip seriesDefs={visibleSeries} />} cursor={CURSOR} isAnimationActive={false} />
             {eventWeek && (
               <ReferenceLine
                 x={eventWeek}
@@ -91,7 +94,7 @@ export default function ForecastChart({ series, eventDate, seriesDefs = SERIES, 
                 label={{ value: EVENT_LABEL, position: "top", fill: TEXT_SECONDARY, fontSize: 12 }}
               />
             )}
-            {seriesDefs.map((s) => (
+            {visibleSeries.map((s) => (
               <Line
                 key={s.key}
                 type={s.curve ?? "linear"}

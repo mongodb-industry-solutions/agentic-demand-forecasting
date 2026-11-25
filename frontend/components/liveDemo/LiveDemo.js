@@ -1,21 +1,23 @@
 "use client";
 
-import { Body, H2 } from "@leafygreen-ui/typography";
+import { Body } from "@leafygreen-ui/typography";
 import { useState } from "react";
 
-import { LIVE_SERIES, TEXT_SECONDARY } from "@/lib/const/chart";
-import { STATUS } from "@/lib/const/liveDemo";
+import { LIVE_MARKERS, LIVE_SERIES, TEXT_SECONDARY } from "@/lib/const/chart";
+import { DEFAULT_HIDDEN_SERIES, STATUS, WEEK_STEP } from "@/lib/const/liveDemo";
 import { STORE_IDS } from "@/lib/const/stores";
-import { buildFeed, buildLiveRows, countScoredWeeks } from "@/lib/utils/liveDemo";
+import { buildFeed, buildLiveRows, buildMarkers, buildWeekLoop, countScoredWeeks } from "@/lib/utils/liveDemo";
 import SweepControls from "../consultantSweep/SweepControls";
 import ForecastChart from "../forecastDashboard/ForecastChart";
 import DecisionPrompt from "./DecisionPrompt";
 import { getAloneMark, getAssistedMark, makeDecisionDot } from "./decisionDots";
+import DemoIntro from "./DemoIntro";
 import EventFeed from "./EventFeed";
 import PlaybackControls from "./PlaybackControls";
 import RunSummary from "./RunSummary";
 import Scoreboard from "./Scoreboard";
 import { useLiveDemo } from "./useLiveDemo";
+import WeeklyLoop from "./WeeklyLoop";
 
 const SERIES_WITH_MARKERS = LIVE_SERIES.map((series) => {
   if (series.key === "alone") return { ...series, dot: makeDecisionDot(getAloneMark, series.color) };
@@ -24,20 +26,30 @@ const SERIES_WITH_MARKERS = LIVE_SERIES.map((series) => {
 });
 
 /**
- * The live demo: sales arrive a week at a time, the agent adapts on its own, and the presenter plays
- * the consultant with the agent's input, against the same consultant working alone.
+ * The live demo: sales arrive a week at a time, the weekly loop shows the agent checking and raising
+ * alarms, and the presenter plays the consultant with the agent's input, against the same consultant
+ * working alone.
  */
 export default function LiveDemo() {
   const demo = useLiveDemo();
-  const [hiddenSeries, setHiddenSeries] = useState(() => new Set());
-  const { data, rows, pending, revealed, status } = demo;
+  const [hiddenSeries, setHiddenSeries] = useState(() => new Set(DEFAULT_HIDDEN_SERIES));
+  const { data, rows, pending, revealed, phase, status } = demo;
 
   const config = data?.config ?? null;
   const current = revealed > 0 ? rows[revealed - 1] : null;
-  const chartRows = config ? buildLiveRows(config.week_starts, rows, revealed, pending) : null;
-  const revealedEventDate = status === STATUS.DONE ? (data?.summary?.event_date ?? null) : null; // only at the end
+  const isDone = status === STATUS.DONE;
+  const loop = buildWeekLoop(rows, revealed, pending, phase, isDone);
+  const activeStep = loop?.activeStep ?? null;
+  const showNext = activeStep == null || activeStep >= WEEK_STEP.CHECK;
+  const chartRows = config ? buildLiveRows(config.week_starts, rows, revealed, pending, showNext) : null;
+  const markers = buildMarkers(rows, revealed, pending, activeStep).map((marker) => ({
+    x: marker.x,
+    ...LIVE_MARKERS[marker.kind],
+  }));
+  const revealedEventDate = isDone ? (data?.summary?.event_date ?? null) : null; // only at the end
   const defaultThreshold = config?.default_threshold_pct ?? null;
   const threshold = demo.threshold ?? defaultThreshold;
+  const isRunning = status === STATUS.PLAYING || status === STATUS.AWAITING;
 
   const handleStoreChange = (event) => demo.setStoreId(Number(event.target.value));
   const handleThresholdReset = () => demo.setThreshold(null);
@@ -52,30 +64,7 @@ export default function LiveDemo() {
 
   return (
     <Body as="div" className="flex flex-col gap-4 p-8 w-full max-w-5xl">
-      <header>
-        <H2>Forecasting through a shock</H2>
-        <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
-          Sales arrive one week at a time. Forecasts appear before the sales they predict. The
-          approaches differ in when they publish a new forecast. In Adaptive mode, a LangGraph agent
-          chooses alpha using recent forecast errors, not preset sales-drop triggers.
-        </p>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm" style={{ color: TEXT_SECONDARY }}>
-          <li>
-            <strong>Agentic:</strong> The agent forecasts one week ahead and updates each week after it flags a change.
-          </li>
-          <li>
-            <strong>Fixed-alpha forecast:</strong> A weekly forecast that keeps the same weight on the latest sales.
-          </li>
-          <li>
-            <strong>Consultant alone:</strong> A simulated consultant reviews the forecast roughly once
-            a month. When it adjusts, it adopts the fixed-alpha forecast.
-          </li>
-          <li>
-            <strong>Consultant + agent:</strong> At monthly reviews and agent alerts, choose Adjust to
-            adopt the Agentic forecast or Hold to keep your current forecast.
-          </li>
-        </ul>
-      </header>
+      <DemoIntro />
 
       <div className="flex flex-wrap items-center gap-6">
         <label className="flex items-center gap-2">
@@ -117,6 +106,12 @@ export default function LiveDemo() {
               <option value="adaptive">Adaptive</option>
             </select>
           </label>
+          <p className="mb-3 max-w-3xl" style={{ color: TEXT_SECONDARY }}>
+            <strong>Fixed:</strong> the agent&apos;s forecast reacts to new sales at the store&apos;s usual rate
+            (its fitted alpha). <strong>Adaptive:</strong> a LangGraph workflow chooses alpha each week from
+            recent forecast errors. The hidden Fixed-alpha forecast line is what Consultant alone adopts when
+            it adjusts.
+          </p>
           <SweepControls
             hideStore
             storeId={demo.storeId}
@@ -138,9 +133,8 @@ export default function LiveDemo() {
       </details>
 
       {demo.error && <p role="alert">{demo.error}</p>}
-      {status === STATUS.IDLE && !demo.error && (
-        <p style={{ color: TEXT_SECONDARY }}>Press Start to begin the first weeks of sales.</p>
-      )}
+
+      <WeeklyLoop loop={loop} isRunning={isRunning} />
 
       {status === STATUS.AWAITING && pending && (
         <DecisionPrompt
@@ -164,10 +158,22 @@ export default function LiveDemo() {
               endLabels={false}
               hiddenSeries={hiddenSeries}
               onToggleSeries={handleToggleSeries}
+              markers={markers}
             />
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm" style={{ color: TEXT_SECONDARY }}>
+              {Object.values(LIVE_MARKERS).map((marker) => (
+                <span key={marker.label} className="flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    style={{ height: 14, borderLeft: `2px ${marker.dash ? "dashed" : "solid"} ${marker.color}` }}
+                  />
+                  {marker.label}
+                </span>
+              ))}
+              <span>On consultant lines: filled dot = Adjust, hollow ring = Hold</span>
+            </div>
             <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
-              Use the legend to show or hide lines. On either consultant line, a filled dot means
-              Adjust and a hollow ring means Hold.
+              Baseline and Fixed-alpha forecast start hidden. Use the legend checkboxes to show or hide lines.
             </p>
           </div>
           <div className="flex flex-col gap-6">

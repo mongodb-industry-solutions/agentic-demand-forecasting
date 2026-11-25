@@ -38,7 +38,7 @@ from analysis.consultant import (
 PRE_WEEKS = 12
 POST_WEEKS = 28
 LINES = ("baseline", "fixed", "agent", "alone", "assisted")
-ACTIONS = ("adjust", "hold")
+ACTIONS = ("adjust", "hold", "custom")
 FIXED_TRACK_TEST_ALPHA = 0.10
 
 
@@ -98,6 +98,33 @@ def _cumulative_rmse(sq_errors: dict[str, list[float]]) -> dict[str, float | Non
     return {k: (round(float(np.sqrt(np.mean(v))), 2) if v else None) for k, v in sq_errors.items()}
 
 
+def _parse_choice(choice) -> tuple[str, float | None]:
+    """A decision is "adjust", "hold", or {"action": "custom", "forecast": value} to publish a set amount."""
+    if isinstance(choice, dict):
+        action, forecast = choice.get("action"), choice.get("forecast")
+    else:
+        action, forecast = choice, None
+    if action not in ACTIONS:
+        raise ValueError(f"decision must be one of {ACTIONS}, got {action!r}")
+    if action == "custom":
+        if not isinstance(forecast, (int, float)) or not np.isfinite(forecast) or forecast <= 0:
+            raise ValueError("a custom decision needs a positive forecast")
+        return action, float(forecast)
+    return action, None
+
+
+def forecast_model_context(series: pd.DataFrame, event: pd.Series, pre_weeks: int = PRE_WEEKS,
+                           post_weeks: int = POST_WEEKS) -> dict:
+    """What the forecasting model needs to recompute its forecast with another alpha (see run_replay)."""
+    w = build_window(series, event, pre_weeks, post_weeks)
+    return {
+        "actual": w["window"]["Sales"].to_numpy(dtype=float).tolist(),
+        "level0": float(w["fit"]["level"]),
+        "base_alpha": float(w["fit"]["alpha"]),
+        "event_week": int(w["event_week"]),
+    }
+
+
 def run_replay(
     series: pd.DataFrame,
     event: pd.Series,
@@ -114,7 +141,8 @@ def run_replay(
 ) -> dict:
     """Replay the window until the assisted line needs an undecided decision, or to the end.
 
-    `decide(week_index, prompt)` returns "adjust", "hold", or None (not decided yet: stop here).
+    `decide(week_index, prompt)` returns "adjust", "hold", {"action": "custom", "forecast": value} to
+    publish a set amount, or None (not decided yet: stop here).
     Returns {config, rows, pending, summary}: `rows` are the weeks before the stop point (actual, the
     five forecasts, and cumulative RMSE over scored weeks); `pending` is the prompt awaiting a decision
     (None at the end); `summary` is only set at the end.
@@ -196,18 +224,22 @@ def run_replay(
             }
             if agent_model is not None:
                 prompt["agent_model"] = agent_model[i]
-            action = decide(i, prompt)
-            if action is None:
+            choice = decide(i, prompt)
+            if choice is None:
                 return {"config": config, "rows": rows, "pending": prompt, "summary": None}
-            if action not in ACTIONS:
-                raise ValueError(f"decision must be one of {ACTIONS}, got {action!r}")
+            action, custom_forecast = _parse_choice(choice)
             if action == "adjust":
                 pub["assisted"] = tracked[i]
-            reviewed_gap = gap if action == "hold" and gap > thr else 0.0
+            elif action == "custom":
+                pub["assisted"] = custom_forecast
+            # Hold and a custom amount leave a gap to the agent; only a wider gap re-alerts before it closes
+            new_gap = abs(tracked[i] - pub["assisted"]) / pub["assisted"] * 100
+            reviewed_gap = new_gap if new_gap > thr else 0.0
             last["assisted"] = i
             assisted_decision = {
                 "kind": kind, "reason": reason, "action": action,
                 "rule_advice": prompt["rule_advice"], "drift_pct": prompt["drift_pct"],
+                "published": round(float(pub["assisted"]), 2),
             }
             decisions.append({"week_start": prompt["week_start"], **assisted_decision})
 

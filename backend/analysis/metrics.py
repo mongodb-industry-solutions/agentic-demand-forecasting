@@ -12,6 +12,8 @@ def weekly_sales(train: pd.DataFrame) -> pd.DataFrame:
     df = train.assign(
         WeekStart=train["Date"] - pd.to_timedelta(train["Date"].dt.dayofweek, unit="D"),
         PromoOpen=(train["Promo"] == 1) & (train["Open"] == 1),
+        StateHolidayDay=train["StateHoliday"].astype(str) != "0",
+        SchoolHolidayDay=train["SchoolHoliday"] == 1,
     )
     weekly = (
         df.groupby(["Store", "WeekStart"])
@@ -20,6 +22,8 @@ def weekly_sales(train: pd.DataFrame) -> pd.DataFrame:
             Sales=("Sales", "sum"),
             OpenDays=("Open", "sum"),
             PromoDays=("PromoOpen", "sum"),
+            StateHolidayDays=("StateHolidayDay", "sum"),
+            SchoolHolidayDays=("SchoolHolidayDay", "sum"),
         )
         .reset_index()
     )

@@ -1,9 +1,11 @@
 import Button from "@leafygreen-ui/button";
+import Icon from "@leafygreen-ui/icon";
 import { palette } from "@leafygreen-ui/palette";
 
 import { TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/const/chart";
 import { formatDate, formatSales } from "@/lib/utils/forecastChart";
 import { formatSignedPercent } from "@/lib/utils/liveDemo";
+import AiSuggestion from "./AiSuggestion";
 
 const REASON_TEXT = {
   scheduled: "Monthly review",
@@ -18,8 +20,9 @@ const REASON_TEXT = {
  * @param isBusy true while the next stretch of the replay is loading
  * @param onDecide called with "adjust" or "hold"
  * @param onAutopilot called when the presenter wants the rule to decide the rest
+ * @param ai state from useAiSuggestion: the AI agent's second opinion on this decision, with its own amount
  */
-export default function DecisionPrompt({ prompt, isBusy, onDecide, onAutopilot }) {
+export default function DecisionPrompt({ prompt, isBusy, onDecide, onAutopilot, ai }) {
   const handleAdjust = () => onDecide("adjust");
   const handleHold = () => onDecide("hold");
   const ruleSaysAdjust = prompt.rule_advice === "adjust";
@@ -86,10 +89,15 @@ export default function DecisionPrompt({ prompt, isBusy, onDecide, onAutopilot }
         <Button onClick={handleHold} disabled={isBusy}>
           Hold at {formatSales(prompt.published)}
         </Button>
+        <Button leftGlyph={<Icon glyph="Sparkle" />} onClick={ai.handleAsk} disabled={isBusy || ai.status === "loading"}>
+          AI Agent suggestion
+        </Button>
         <Button size="small" onClick={onAutopilot} disabled={isBusy}>
           Follow the rule&apos;s advice at all remaining prompts
         </Button>
       </div>
+
+      <AiSuggestion ai={ai} prompt={prompt} isBusy={isBusy} onDecide={onDecide} />
     </section>
   );
 }

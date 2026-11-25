@@ -25,4 +25,4 @@ export const makeDecisionDot = (getMark, color) =>
 
 export const getAloneMark = (row) => (row.alone_review ? { isAdjusted: row.alone_review.adjusted } : null);
 export const getAssistedMark = (row) =>
-  row.assisted_decision ? { isAdjusted: row.assisted_decision.action === "adjust" } : null;
+  row.assisted_decision ? { isAdjusted: row.assisted_decision.action !== "hold" } : null;

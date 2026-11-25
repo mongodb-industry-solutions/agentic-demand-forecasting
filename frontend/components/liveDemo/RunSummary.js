@@ -2,7 +2,7 @@ import { palette } from "@leafygreen-ui/palette";
 
 import { GRID_COLOR, TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/const/chart";
 import { formatDate } from "@/lib/utils/forecastChart";
-import { countAgreements, describeOutcome } from "@/lib/utils/liveDemo";
+import { countAgreements, describeOutcome, formatDecision } from "@/lib/utils/liveDemo";
 
 /**
  * End-of-run reveal: when the competitor actually opened, how the run read, and each of the
@@ -53,8 +53,8 @@ export default function RunSummary({ summary, forecastMode }) {
                 <td className="py-1">{formatDate(d.week_start)}</td>
                 <td className="py-1">{d.kind === "alert" ? "Agent alert" : "Monthly review"}</td>
                 <td className="py-1">{d.drift_pct.toFixed(1)}%</td>
-                <td className="py-1">{d.rule_advice}</td>
-                <td className="py-1 font-semibold">{d.action}</td>
+                <td className="py-1">{formatDecision({ action: d.rule_advice })}</td>
+                <td className="py-1 font-semibold">{formatDecision(d)}</td>
               </tr>
             ))}
           </tbody>

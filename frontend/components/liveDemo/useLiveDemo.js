@@ -6,17 +6,19 @@ import { getReplay } from "@/lib/actions/replay";
 import { DEFAULT_METRIC, DEFAULT_SEED, SEED_MAX } from "@/lib/const/consultantSweep";
 import { AUTOPILOT_DELAY_MS, DEFAULT_SPEED, SPEEDS, STATUS } from "@/lib/const/liveDemo";
 import { STORE_IDS } from "@/lib/const/stores";
+import { getWeekSequence } from "@/lib/utils/liveDemo";
 
-const TICK_MS_BY_SPEED = Object.fromEntries(SPEEDS.map((speed) => [speed.value, speed.tickMs]));
+const STEP_MS_BY_SPEED = Object.fromEntries(SPEEDS.map((speed) => [speed.value, speed.stepMs]));
 
 /**
  * State machine for the live demo.
  *
  * The backend replays from the start and returns every week before the next undecided prompt, so the
- * hook keeps the presenter's decisions and re-asks after each one. Weeks are revealed one per tick;
- * playback stops at a prompt (status AWAITING) until the presenter decides. Changing a setting or
- * restarting discards the run, and a late response from a discarded run is ignored.
- * @returns settings and setters, `status`, `data` (config/rows/pending/summary), `revealed`, and the controls
+ * hook keeps the presenter's decisions and re-asks after each one. Each revealed week plays through
+ * the weekly loop one step per tick (`phase`), then the next week is revealed; playback stops at a
+ * prompt (status AWAITING) until the presenter decides. Changing a setting or restarting discards
+ * the run, and a late response from a discarded run is ignored.
+ * @returns settings and setters, `status`, `data` (config/rows/pending/summary), `revealed`, `phase`, and the controls
  */
 export const useLiveDemo = () => {
   const [storeId, setStoreId] = useState(STORE_IDS[0]);
@@ -30,6 +32,7 @@ export const useLiveDemo = () => {
   const [data, setData] = useState(null);
   const [decisions, setDecisions] = useState([]);
   const [revealed, setRevealed] = useState(0);
+  const [phase, setPhase] = useState(0);
   const [error, setError] = useState(null);
   const runId = useRef(0);
 
@@ -66,28 +69,34 @@ export const useLiveDemo = () => {
     setData(null);
     setDecisions([]);
     setRevealed(0);
+    setPhase(0);
     setError(null);
     setIsAutopilot(false);
     setStatus(STATUS.IDLE);
   }, []);
 
-  // Reveal one week per tick; stop at the prompt or the end
+  // Play the latest week's loop one step per tick, then reveal the next week; stop at a prompt or the end
   useEffect(() => {
     if (status !== STATUS.PLAYING) return undefined;
     const timer = setTimeout(() => {
-      if (revealed < rows.length) {
+      const lastPhase = getWeekSequence(rows, revealed, pending).length - 1;
+      if (revealed > 0 && phase < lastPhase) {
+        setPhase(phase + 1);
+      } else if (revealed < rows.length) {
         setRevealed(revealed + 1);
+        setPhase(0);
       } else {
         setStatus(pending ? STATUS.AWAITING : STATUS.DONE);
       }
-    }, TICK_MS_BY_SPEED[speed]);
+    }, STEP_MS_BY_SPEED[speed]);
     return () => clearTimeout(timer);
-  }, [status, revealed, rows.length, pending, speed]);
+  }, [status, revealed, phase, rows, pending, speed]);
 
   const handleDecide = useCallback(
-    (action) => {
+    (action, forecast) => {
       if (!pending) return;
-      const next = [...decisions, { week: pending.week_index, action }];
+      const decision = { week: pending.week_index, action, ...(action === "custom" ? { forecast } : {}) };
+      const next = [...decisions, decision];
       setDecisions(next);
       fetchReplay(next);
     },
@@ -106,12 +115,16 @@ export const useLiveDemo = () => {
     setData(null);
     setDecisions([]);
     setRevealed(0);
+    setPhase(0);
     fetchReplay([]);
   };
   const handlePauseToggle = () =>
     setStatus((current) => (current === STATUS.PLAYING ? STATUS.PAUSED : STATUS.PLAYING));
+  // Stepping shows the whole next week at once, with its loop already played through
   const handleStep = () => {
-    if (revealed < rows.length) setRevealed(revealed + 1);
+    if (revealed >= rows.length) return;
+    setRevealed(revealed + 1);
+    setPhase(getWeekSequence(rows, revealed + 1, pending).length - 1);
   };
   const handleAutopilot = () => setIsAutopilot(true);
   const handleReroll = () => {
@@ -133,7 +146,7 @@ export const useLiveDemo = () => {
     forecastMode, setForecastMode: withReset(setForecastMode),
     speed, setSpeed,
     isAutopilot,
-    status, data, rows, pending, revealed, error,
+    status, data, rows, pending, revealed, phase, decisions, error,
     handleStart, handlePauseToggle, handleStep, handleDecide, handleAutopilot, handleReroll,
     handleRestart: resetRun,
   };

@@ -36,6 +36,12 @@ export const LIVE_SERIES = [
 ];
 export const SWEEP_BAND_COLOR = palette.purple.light2;
 
+/** Vertical markers on the live chart: scheduled reviews stay faint, agent alarms stand out. */
+export const LIVE_MARKERS = {
+  review: { label: "Scheduled review", color: palette.gray.base, dash: "3 3" },
+  alarm: { label: "Agent alarm", color: palette.red.base, chartLabel: "Alarm" },
+};
+
 export const SERIES_BY_KEY = Object.fromEntries(SERIES.map((series) => [series.key, series]));
 
 export const TEXT_PRIMARY = palette.gray.dark3;

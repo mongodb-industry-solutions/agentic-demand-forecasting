@@ -35,13 +35,13 @@ Each is reported over all scored weeks and over **normal weeks** only (the store
 - **Backend:** FastAPI (Python, managed with uv), read-only endpoints:
   - `GET /api/forecast/{store_id}`: stored baseline and agentic results merged with the store's weekly actuals.
   - `GET /api/consultant-sweep` and `/api/consultant-sweep/curve`: the consultant's RMSE across thresholds and jitter seeds.
-  - `GET /api/replay`: the live demo. It is stateless: the browser sends the decisions made so far (`decisions=16:a,20:h`, a = adjust, h = hold), and the backend replays from the start and returns only the weeks up to the next undecided prompt, so the browser never sees future weeks.
+  - `GET /api/replay`: the live demo. It is stateless: the browser sends the decisions made so far (`decisions=16:a,20:h,24:c45000`, a = adjust, h = hold, c = publish a set forecast such as the AI agent's), and the backend replays from the start and returns only the weeks up to the next undecided prompt, so the browser never sees future weeks.
 - **Frontend:** Next.js with LeafyGreen UI and Recharts. The single-screen overview at `/` explains
   the gap between scheduled forecast updates, how the agent raises alerts, and the technologies used,
   labeling each capability as in the demo, partly built, or next (content in `frontend/lib/const/landing.js`). The demo at `/demo` has tabs for:
   - **Forecast dashboard:** store selector, line chart (actual, baseline, agentic, event marker), RMSE/MAPE cards and a table view.
   - **Consultant sweep:** how sensitive the consultant's result is to its settings.
-  - **Live demo:** weeks arrive one at a time. **Agentic** forecasts one week ahead and updates weekly after the event flag. **Consultant alone** simulates an unassisted consultant who reviews roughly once a month. On **Consultant + agent**, you see the agent's forecast and choose Adjust or Hold at scheduled reviews and when an agent alert suggests reviewing sooner. The competitor opening stays hidden until the end summary. The window is 12 pre-event weeks plus 28 scored weeks.
+  - **Live demo:** weeks arrive one at a time. A plain-language intro groups the lines by approach. Above the chart, the landing page's four-step weekly loop (new data, agent check, alarm, planner decision) highlights each step as it runs and says what it found; scheduled reviews and agent alarms are marked on the chart. **Agentic** forecasts one week ahead and updates weekly after the event flag. **Consultant alone** simulates an unassisted consultant who reviews roughly once a month. On **Consultant + agent**, you see the agent's forecast and choose Adjust or Hold at scheduled reviews and when an agent alert suggests reviewing sooner. Baseline and Fixed-alpha start hidden; the legend checkboxes show them. The competitor opening stays hidden until the end summary. The window is 12 pre-event weeks plus 28 scored weeks.
 - **Deterministic:** stored pipeline results exist for the 2 selected stores (**882** and **685**;
   other stores return 404). The live demo recomputes forecasts during replay; Adaptive mode invokes
   its feedback LangGraph once per observed week, without an LLM.
@@ -95,6 +95,42 @@ candidate predictions are identical. Higher alpha is not automatically better, a
 is not guaranteed. The graph uses LangChain tools, without an LLM, external API, or MongoDB connection.
 Consultant alone keeps its fixed-alpha forecast; Consultant + agent can adopt the adaptive forecast.
 This live workflow is separate from the offline, MongoDB-checkpointed forecasting pipeline.
+
+#### AI Agent suggestion (optional)
+
+The decision card's **AI Agent suggestion** button asks an LLM agent for a second opinion on the
+pending decision. It's a LangGraph graph (`backend/agentic/advisor.py`): the model calls read-only
+tools for the rules-based agent's numbers, sales history before the decision week, promotions and
+holidays (recent and planned), and `compare_alphas`. That tool reruns the forecasting agent's model
+with different alphas (0.1 to 0.9 plus the store's usual alpha) on the weeks before the decision, and
+reports each alpha's forecast for next week and its recent average miss. The agent then recommends
+Hold, or Adjust with its own amount: the forecasting agent's forecast, another alpha's, or a figure
+justified by promotions or holidays. It also gives the alpha behind the amount, a confidence level,
+a short rationale, and the factors it considered.
+
+It's advisory. When it recommends adjusting, **Use AI forecast** publishes its amount once; like
+Adjust and Hold, the amount stays until the planner's next decision. The backend rejects amounts more
+than 50% away from the published forecast.
+
+The LLM connection (`backend/agentic/llm.py`) supports two gateways, chosen with `LLM_GATEWAY`:
+
+- **`ai-gateway` (default):** MongoDB's AI gateway, using the Anthropic Messages API at
+  `https://ai-gateway.corp.mongodb.com/anthropic/v1/messages`. In `backend/.env`, set `LLM_MODEL`
+  (for example `claude-haiku-5-5`) and `AI_GATEWAY_API_KEY`. The key is sent in the `x-api-key`
+  header. The gateway needs the corporate network, so connect to the VPN when running locally.
+- **`grove`:** the Grove gateway, following the Agent Engine manual setup. In Grove, create a
+  **New Request** of type **Research** or **AI Agent** (Code Generation keys don't work), then copy a
+  **Legacy** key; Gateway keys aren't supported yet. Set `LLM_GATEWAY=grove`, `LLM_PROVIDER`
+  (`openai` or `anthropic`, matching the model), `LLM_MODEL`, and `GROVE_API_KEY`. A deployed backend
+  must be allowed to reach `grove-gateway-prod.azure-api.net` on port 443.
+
+See `backend/.env.example`, and start the backend with the `agentic` group (step 2 below). Without these
+settings, the button shows which settings are missing. To check the connection, run from `backend/`
+(prints the model's reply, never the key):
+
+```bash
+uv run --group agentic python -c "from dotenv import load_dotenv; load_dotenv(); from agentic.llm import build_chat_model; print(build_chat_model().invoke('Hello!').content)"
+```
 
 ### 2. Backend
 

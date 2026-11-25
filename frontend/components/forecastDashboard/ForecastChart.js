@@ -57,8 +57,17 @@ const makeEndLabel = (text, lastIndex) =>
  * @param endLabels draw each line's name at its last point; turn off when lines end close together (the legend names them)
  * @param hiddenSeries optional set of series keys to hide from the plot and tooltip
  * @param onToggleSeries optional callback to enable toggles in the legend
+ * @param markers optional vertical lines, each `{ x, color, dash?, chartLabel? }` where x is a week_start
  */
-export default function ForecastChart({ series, eventDate, seriesDefs = SERIES, endLabels = true, hiddenSeries, onToggleSeries }) {
+export default function ForecastChart({
+  series,
+  eventDate,
+  seriesDefs = SERIES,
+  endLabels = true,
+  hiddenSeries,
+  onToggleSeries,
+  markers = [],
+}) {
   const eventWeek = getEventWeek(series, eventDate);
   const visibleSeries = hiddenSeries ? seriesDefs.filter((s) => !hiddenSeries.has(s.key)) : seriesDefs;
 
@@ -86,6 +95,16 @@ export default function ForecastChart({ series, eventDate, seriesDefs = SERIES, 
               width={64}
             />
             <Tooltip content={<ChartTooltip seriesDefs={visibleSeries} />} cursor={CURSOR} isAnimationActive={false} />
+            {markers.map((marker) => (
+              <ReferenceLine
+                key={`${marker.x}-${marker.color}`}
+                x={marker.x}
+                stroke={marker.color}
+                strokeWidth={1}
+                strokeDasharray={marker.dash}
+                label={marker.chartLabel ? { value: marker.chartLabel, position: "top", fill: marker.color, fontSize: 11 } : undefined}
+              />
+            ))}
             {eventWeek && (
               <ReferenceLine
                 x={eventWeek}

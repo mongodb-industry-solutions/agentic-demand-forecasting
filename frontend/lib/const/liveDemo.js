@@ -10,7 +10,6 @@ export const SPEEDS = [
 export const DEFAULT_SPEED = "normal";
 export const MAX_DECISIONS = 100;
 export const AUTOPILOT_DELAY_MS = 450; // so each automatic decision is visible before the next
-export const FEED_LIMIT = 60;
 
 /** Plain-language names for the AI agent's tools, shown under its suggestion. */
 export const AI_TOOL_LABELS = {
@@ -18,11 +17,13 @@ export const AI_TOOL_LABELS = {
   get_sales_history: "sales history",
   get_promotions: "promotions",
   get_holidays: "holidays",
-  compare_alphas: "alpha comparison",
+  compare_alphas: "faster vs. slower reaction to recent sales",
 };
 
-/** Order and wording of the lines in the scoreboard and summary. */
-export const LIVE_LINE_KEYS = ["baseline", "agent", "fixed", "alone", "assisted"];
+/** Order of lines in the scoreboard: primary comparison first, optional reference baselines below. */
+export const PRIMARY_LIVE_LINE_KEYS = ["assisted", "alone", "agent"];
+export const REFERENCE_LIVE_LINE_KEYS = ["baseline", "fixed"];
+export const LIVE_LINE_KEYS = [...PRIMARY_LIVE_LINE_KEYS, ...REFERENCE_LIVE_LINE_KEYS];
 
 /** Reference lines that start hidden so the chart opens on the story's four lines. */
 export const DEFAULT_HIDDEN_SERIES = ["baseline", "fixed"];
@@ -30,7 +31,16 @@ export const DEFAULT_HIDDEN_SERIES = ["baseline", "fixed"];
 /** Steps of the weekly loop, in the landing page's order. */
 export const WEEK_STEP = { DATA: 0, CHECK: 1, ALARM: 2, DECIDE: 3 };
 
-/** What each step does, shown before the first week arrives. */
+/** LeafyGreen icon for each step of the weekly pipeline. */
+export const WEEK_STEP_ICONS = ["Database", "Visibility", "Bell", "Person"];
+
+/** How the agent's forecast reacts to new sales, chosen in the settings panel. */
+export const FORECAST_MODES = [
+  { value: "fixed", label: "Fixed", hint: "the agent reacts to new sales at this store's usual speed." },
+  { value: "adaptive", label: "Adaptive", hint: "the agent re-tunes how fast it reacts each week, based on its recent misses." },
+];
+
+/** What each step does, shown under it in the weekly loop; what each step found goes to the weekly log. */
 export const WEEK_STEP_HINTS = [
   "This week's sales are revealed.",
   "It compares your forecast with the new sales.",
@@ -39,28 +49,20 @@ export const WEEK_STEP_HINTS = [
 ];
 
 export const DEMO_STORY =
-  "You plan sales for one store, replaying its real weekly sales. Your forecast is reviewed about once a month. At some point, something changes this store's sales, and you'll find out what at the end. Each week, an agent checks the new sales and raises an alarm when your forecast seems to be falling behind. You decide what to do.";
+  "Replay real weekly sales from a Rossmann store where a competitor opened nearby. Your forecast is reviewed monthly; an agent checks every week and raises an alarm when it falls behind. You'll find out when the opening happened at the end.";
 
-/** Plain-language guide to the chart, grouped the way the story is told. */
+/** Shown above the Start button: who the visitor plays and what they're asked to judge. Never says when the change comes. */
+export const PLANNER_BRIEF = {
+  title: "You play Consultant + AI agent (solid purple line).",
+  body: "Sales arrive one week at a time. When the demo pauses, Hold keeps your forecast and Adjust switches to the agent's. There's no wrong answer: at the end you'll see when the change happened and how your calls compared with a consultant working alone.",
+};
+
+/** One-line guide to the chart lines, in the story's order: what happened, the scheduled process, the agent. */
 export const LINE_GUIDE = [
-  {
-    heading: "What happened",
-    lines: [{ key: "actual", text: "What the store actually sold." }],
-  },
-  {
-    heading: "Scheduled process",
-    lines: [{ key: "alone", text: "Reviews about once a month and adjusts only after a large miss." }],
-  },
-  {
-    heading: "With the agent",
-    lines: [
-      { key: "agent", text: "The agent's own forecast. Once it spots a change, it updates every week." },
-      {
-        key: "assisted",
-        text: "Your forecast. At monthly reviews and agent alarms, Adjust adopts the agent's forecast and Hold keeps yours.",
-      },
-    ],
-  },
+  { key: "actual", text: "what the store sold" },
+  { key: "alone", text: "monthly reviews, adjusts only after a big miss" },
+  { key: "agent", text: "the agent's forecast, updated weekly once it spots a change" },
+  { key: "assisted", text: "you: Adjust or Hold at reviews and alarms" },
 ];
 
 export const STATUS = {

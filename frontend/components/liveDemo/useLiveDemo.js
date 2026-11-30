@@ -110,12 +110,9 @@ export const useLiveDemo = () => {
     return () => clearTimeout(timer);
   }, [isAutopilot, status, pending, handleDecide]);
 
+  // Also used by "Run again", so it clears everything from the previous run, autopilot included
   const handleStart = () => {
-    runId.current += 1;
-    setData(null);
-    setDecisions([]);
-    setRevealed(0);
-    setPhase(0);
+    resetRun();
     fetchReplay([]);
   };
   const handlePauseToggle = () =>

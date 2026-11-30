@@ -1,12 +1,12 @@
 import { HOW_IT_WORKS } from "@/lib/const/landing";
-import { FEED_LIMIT, WEEK_STEP } from "@/lib/const/liveDemo";
-import { formatDate, formatSales } from "@/lib/utils/forecastChart";
+import { WEEK_STEP } from "@/lib/const/liveDemo";
+import { formatSales } from "@/lib/utils/forecastChart";
 
 const MINUS = "−";
 
 const ALARM_TEXT = {
-  agent_flag: "Its event check found a change at this store.",
-  agent_gap: "Its forecast for next week has moved away from yours.",
+  agent_flag: "The agent's event check found a change at this store.",
+  agent_gap: "The agent's forecast for next week has moved away from yours.",
 };
 
 /**
@@ -25,6 +25,34 @@ export const formatSignedPercent = (value) => {
 export const formatDecision = ({ action, published }) => {
   if (action === "custom") return `Set to ${formatSales(published)}`;
   return action === "adjust" ? "Adjust" : "Hold";
+};
+
+/**
+ * How a forecast's alpha compares with the store's usual one, in plain words.
+ * @returns "faster than usual", "slower than usual" or "at the store's usual speed"
+ */
+export const describeReactionSpeed = (alpha, baseAlpha) => {
+  if (alpha > baseAlpha) return "faster than usual";
+  if (alpha < baseAlpha) return "slower than usual";
+  return "at the store's usual speed";
+};
+
+/**
+ * How sales compared with the published forecast since the planner's last call, in plain words,
+ * e.g. "Sales have been 8% below your forecast, on average, over the last 4 weeks."
+ * @param rows replay rows (they include every week before the prompt)
+ * @param prompt the pending prompt
+ * @returns the sentence, or null when there are no weeks to compare
+ */
+export const describeRecentSales = (rows, prompt) => {
+  const weeks = rows.slice(Math.max(0, prompt.week_index - prompt.weeks_since_last), prompt.week_index);
+  const gaps = weeks.filter((row) => row.assisted > 0).map((row) => (row.actual / row.assisted - 1) * 100);
+  if (gaps.length === 0) return null;
+  const average = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length;
+  const direction = `${Math.round(Math.abs(average))}% ${average < 0 ? "below" : "above"} your forecast`;
+  if (gaps.length === 1) return Math.abs(average) < 1 ? "Sales matched your forecast last week." : `Sales were ${direction} last week.`;
+  if (Math.abs(average) < 1) return `Sales have been in line with your forecast over the last ${gaps.length} weeks.`;
+  return `Sales have been ${direction}, on average, over the last ${gaps.length} weeks.`;
 };
 
 /**
@@ -96,35 +124,41 @@ const describeCheck = (row, nextAgentForecast) => {
     : `${comparison}. Agent's forecast for next week: ${formatSales(nextAgentForecast)}.`;
 };
 
+const DECIDED_TEXT = { adjust: "Adjusted your forecast to", hold: "Held your forecast at", custom: "Set your forecast to" };
+
 const describeDecision = (next) => {
-  if (!next) return "Nothing to decide this week.";
-  if (next.decided) return `You chose: ${formatDecision(next)}.`;
-  return next.kind === "review" ? "Monthly review: make your call below." : "Make your call below: Adjust or Hold.";
+  if (!next.decided) {
+    return next.kind === "review"
+      ? "Monthly review: make your call in the decision panel."
+      : "Make your call in the decision panel.";
+  }
+  const when = next.kind === "review" ? " at the monthly review" : "";
+  return `${DECIDED_TEXT[next.action]} ${formatSales(next.published)}${when}.`;
 };
 
 /**
- * The weekly loop for the latest revealed week: each landing-page step with its state and what it
- * found. A step's finding is shown only once the step has run.
+ * How many steps of a week's loop have run: all of them for past weeks, up to the current phase for
+ * the latest one.
+ */
+const countStepsRun = (sequence, phase, isLatest, isComplete) =>
+  isLatest && !isComplete ? Math.min(phase, sequence.length - 1) + 1 : sequence.length;
+
+/**
+ * The weekly loop's progress for the latest revealed week: each landing-page step and its state.
+ * What each step found goes to the weekly log (buildActivityLog), so the loop's text never changes.
  * @param rows replay rows
  * @param revealed how many weeks are on screen
  * @param pending the undecided prompt, or null
  * @param phase position within this week's sequence (see getWeekSequence)
  * @param isComplete true once the replay has ended
- * @returns `{ weekStart, activeStep, steps: [{ title, detail, state }] }` with state
+ * @returns `{ weekStart, activeStep, steps: [{ title, state }] }` with state
  *   "done" | "active" | "upcoming" | "skipped", or null before the first week
  */
 export const buildWeekLoop = (rows, revealed, pending, phase, isComplete) => {
   if (revealed === 0) return null;
-  const row = rows[revealed - 1];
   const next = getNextPrompt(rows, revealed, pending);
   const sequence = getWeekSequence(rows, revealed, pending);
   const position = isComplete ? sequence.length : Math.min(phase, sequence.length - 1);
-  const details = [
-    `Sales came in at ${formatSales(row.actual)}.`,
-    describeCheck(row, rows[revealed]?.agent ?? pending?.agent_forecast),
-    next?.kind === "alert" ? ALARM_TEXT[next.reason] : "No alarm this week.",
-    describeDecision(next),
-  ];
 
   const getState = (stepIndex) => {
     const order = sequence.indexOf(stepIndex);
@@ -135,10 +169,67 @@ export const buildWeekLoop = (rows, revealed, pending, phase, isComplete) => {
   };
 
   return {
-    weekStart: row.week_start,
+    weekStart: rows[revealed - 1].week_start,
     activeStep: isComplete ? null : sequence[position],
-    steps: HOW_IT_WORKS.steps.map((step, index) => ({ title: step.title, detail: details[index], state: getState(index) })),
+    steps: HOW_IT_WORKS.steps.map((step, index) => ({ title: step.title, state: getState(index) })),
   };
+};
+
+/**
+ * What happened in one revealed week, in order: Consultant alone's review (it reviews before the
+ * week's sales), then each step of the weekly loop that has run.
+ */
+const describeWeek = (rows, weekIndex, pending, stepsRun) => {
+  const row = rows[weekIndex];
+  const next = getNextPrompt(rows, weekIndex + 1, pending);
+  const steps = getWeekSequence(rows, weekIndex + 1, pending).slice(0, stepsRun);
+  const entries = [];
+
+  if (row.alone_review) {
+    const { adjusted, deviation_pct: drift } = row.alone_review;
+    entries.push({
+      tone: "alone",
+      text: `Monthly review: ${adjusted ? "adjusted" : "held"} (forecast was off by ${drift.toFixed(1)}%).`,
+    });
+  }
+  steps.forEach((step) => {
+    if (step === WEEK_STEP.DATA) entries.push({ tone: "sales", text: `Came in at ${formatSales(row.actual)}.` });
+    if (step === WEEK_STEP.CHECK) {
+      const check = describeCheck(row, rows[weekIndex + 1]?.agent ?? pending?.agent_forecast);
+      // The flag usually raises next week's alarm; say it here only when a review takes that slot
+      const flag = row.agent_flag && next?.reason !== "agent_flag" ? ` ${ALARM_TEXT.agent_flag}` : "";
+      entries.push({ tone: "agent", text: `${check}${flag}` });
+    }
+    if (step === WEEK_STEP.ALARM) entries.push({ tone: "alarm", text: ALARM_TEXT[next.reason] });
+    if (step === WEEK_STEP.DECIDE) entries.push({ tone: "you", text: describeDecision(next) });
+  });
+  return entries.map((entry) => ({ ...entry, key: `${row.week_start}-${entry.tone}` }));
+};
+
+/**
+ * The weekly log: every revealed week's steps and Consultant alone's reviews, newest week first.
+ * The latest week grows as its loop runs, so nothing is overwritten. Never names the competitor.
+ * @param rows replay rows
+ * @param revealed how many weeks are on screen
+ * @param pending the undecided prompt, or null
+ * @param phase position within the latest week's sequence
+ * @param isComplete true once the replay has ended
+ * @returns groups `{ weekStart, isLatest, entries: [{ key, tone, text }] }` where tone is
+ *   "alone" | "sales" | "agent" | "alarm" | "you"
+ */
+export const buildActivityLog = (rows, revealed, pending, phase, isComplete) => {
+  const groups = [];
+  for (let weekIndex = revealed - 1; weekIndex >= 0; weekIndex -= 1) {
+    const isLatest = weekIndex === revealed - 1;
+    const sequence = getWeekSequence(rows, weekIndex + 1, pending);
+    const stepsRun = countStepsRun(sequence, phase, isLatest, isComplete);
+    groups.push({
+      weekStart: rows[weekIndex].week_start,
+      isLatest,
+      entries: describeWeek(rows, weekIndex, pending, stepsRun),
+    });
+  }
+  return groups;
 };
 
 /**
@@ -148,7 +239,7 @@ export const buildWeekLoop = (rows, revealed, pending, phase, isComplete) => {
  * @param revealed how many weeks are on screen
  * @param pending the undecided prompt, or null
  * @param activeStep the step the weekly loop is on, or null
- * @returns markers `{ x, kind }` with kind "review" | "alarm"
+ * @returns markers `{ x, kind, isFirst }` with kind "review" | "alarm"; isFirst marks the first alarm
  */
 export const buildMarkers = (rows, revealed, pending, activeStep) => {
   const markers = [];
@@ -161,45 +252,60 @@ export const buildMarkers = (rows, revealed, pending, activeStep) => {
   const nextWeek = rows[revealed]?.week_start ?? pending?.week_start;
   if (next?.kind === "alert" && activeStep >= WEEK_STEP.ALARM) markers.push({ x: nextWeek, kind: "alarm" });
   if (next?.kind === "review" && activeStep >= WEEK_STEP.DECIDE) markers.push({ x: nextWeek, kind: "review" });
-  return markers;
+  const firstAlarm = markers.find((marker) => marker.kind === "alarm");
+  return markers.map((marker) => ({ ...marker, isFirst: marker === firstAlarm }));
 };
 
 /**
- * Feed entries for the weeks revealed so far, newest first. Never mentions the competitor: the agent's
- * event check is shown as a bare flag.
+ * Text labels on the chart for key moments that changed a consultant line: only the first
+ * adjustment on each consultant line (plus any custom AI amount) is labeled so repeated later
+ * adjustments stay readable via their filled dots and hover tooltips.
  * @param rows replay rows
  * @param revealed how many weeks are on screen
- * @returns entries `{ key, tone, text }` where tone is "sales" | "agent" | "alone" | "you"
+ * @param activeStep the step the weekly loop is on, or null
+ * @returns callouts `{ x, y, text, series, position }`
  */
-export const buildFeed = (rows, revealed) => {
-  const entries = [];
-  rows.slice(0, revealed).forEach((row) => {
-    entries.push({
-      key: `${row.week_start}-sales`,
-      tone: "sales",
-      text: `Week of ${formatDate(row.week_start)}: sales ${formatSales(row.actual)}, agent forecast ${formatSales(row.agent)}`,
-    });
-    if (row.agent_flag) {
-      entries.push({ key: `${row.week_start}-flag`, tone: "agent", text: "Agent: event check raised a flag" });
+export const buildCallouts = (rows, revealed, activeStep) => {
+  const callouts = [];
+  let labeledAssisted = false;
+  let labeledAlone = false;
+
+  rows.forEach((row, index) => {
+    const decision = row.assisted_decision;
+    const isDecisionShown = index < revealed || (index === revealed && activeStep >= WEEK_STEP.DECIDE);
+    if (decision && decision.action !== "hold" && isDecisionShown) {
+      if (decision.action === "custom") {
+        callouts.push({
+          x: row.week_start,
+          y: row.assisted,
+          text: `You set ${formatSales(decision.published)}`,
+          series: "assisted",
+          position: "top",
+        });
+        labeledAssisted = true;
+      } else if (!labeledAssisted) {
+        callouts.push({
+          x: row.week_start,
+          y: row.assisted,
+          text: "Your first adjust",
+          series: "assisted",
+          position: "top",
+        });
+        labeledAssisted = true;
+      }
     }
-    if (row.alone_review) {
-      const { adjusted, deviation_pct: drift } = row.alone_review;
-      entries.push({
-        key: `${row.week_start}-alone`,
-        tone: "alone",
-        text: `Consultant alone ${adjusted ? "adjusted" : "held"} (drift ${drift.toFixed(1)}%)`,
+    if (row.alone_review?.adjusted && index < revealed && !labeledAlone) {
+      callouts.push({
+        x: row.week_start,
+        y: row.alone,
+        text: "Consultant alone first adjusts",
+        series: "alone",
+        position: "bottom",
       });
-    }
-    if (row.assisted_decision) {
-      const { kind } = row.assisted_decision;
-      entries.push({
-        key: `${row.week_start}-you`,
-        tone: "you",
-        text: `You chose ${formatDecision(row.assisted_decision)} (${kind === "alert" ? "agent alert" : "monthly review"})`,
-      });
+      labeledAlone = true;
     }
   });
-  return entries.reverse().slice(0, FEED_LIMIT);
+  return callouts;
 };
 
 /**

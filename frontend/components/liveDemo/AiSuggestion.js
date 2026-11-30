@@ -4,7 +4,7 @@ import { palette } from "@leafygreen-ui/palette";
 import { TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/const/chart";
 import { AI_TOOL_LABELS } from "@/lib/const/liveDemo";
 import { formatSales } from "@/lib/utils/forecastChart";
-import { formatSignedPercent } from "@/lib/utils/liveDemo";
+import { describeReactionSpeed, formatSignedPercent } from "@/lib/utils/liveDemo";
 
 const PANEL_STYLE = { background: palette.blue.light3, border: `1px solid ${palette.blue.light2}` };
 
@@ -23,7 +23,7 @@ export default function AiSuggestion({ ai, prompt, isBusy, onDecide }) {
     return (
       <div className="flex items-center gap-2 rounded p-3 text-sm" style={PANEL_STYLE} aria-live="polite">
         <span aria-hidden className="h-2 w-2 animate-pulse rounded-full" style={{ background: palette.blue.base }} />
-        The AI agent is reviewing sales history, promotions, holidays, and how different alphas would forecast…
+        The AI agent is reviewing sales history, promotions, holidays, and how faster- or slower-reacting forecasts would do…
       </div>
     );
   }
@@ -51,13 +51,13 @@ export default function AiSuggestion({ ai, prompt, isBusy, onDecide }) {
           AI Agent suggests: {isAdjust ? `Adjust to ${formatSales(forecast)} (${change} vs yours)` : `Hold at ${formatSales(forecast)}`}
         </strong>{" "}
         ({confidence} confidence)
-        {recommendation !== prompt.rule_advice && <span style={{ color: TEXT_SECONDARY }}> · differs from the rule&apos;s advice</span>}
+        {recommendation !== prompt.rule_advice && <span style={{ color: TEXT_SECONDARY }}> · differs from the simple rule</span>}
       </p>
       {isAdjust && (
         <p style={{ color: TEXT_SECONDARY }}>
           {matchesAgent ? "Same as the forecasting agent's forecast." : `The forecasting agent suggests ${formatSales(prompt.agent_forecast)}.`}
           {alpha != null &&
-            ` Based on alpha ${alpha.toFixed(2)} (the store's usual is ${baseAlpha.toFixed(2)}); higher alpha reacts faster to recent sales.`}
+            ` Its forecast reacts to recent sales ${describeReactionSpeed(alpha, baseAlpha)} (alpha ${alpha.toFixed(2)} vs. the store's ${baseAlpha.toFixed(2)}).`}
         </p>
       )}
       <p style={{ color: TEXT_PRIMARY }}>{rationale}</p>

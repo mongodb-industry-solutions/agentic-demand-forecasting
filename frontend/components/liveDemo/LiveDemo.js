@@ -1,21 +1,35 @@
 "use client";
 
+import { palette } from "@leafygreen-ui/palette";
 import { Body } from "@leafygreen-ui/typography";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { LIVE_MARKERS, LIVE_SERIES, TEXT_SECONDARY } from "@/lib/const/chart";
-import { DEFAULT_HIDDEN_SERIES, STATUS, WEEK_STEP } from "@/lib/const/liveDemo";
-import { STORE_IDS } from "@/lib/const/stores";
-import { buildFeed, buildLiveRows, buildMarkers, buildWeekLoop, countScoredWeeks } from "@/lib/utils/liveDemo";
-import SweepControls from "../consultantSweep/SweepControls";
+import { LIVE_CHART_HEIGHT, LIVE_MARKERS, LIVE_SERIES, TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/const/chart";
+import {
+  DEFAULT_HIDDEN_SERIES,
+  PLANNER_BRIEF,
+  REFERENCE_LIVE_LINE_KEYS,
+  STATUS,
+  WEEK_STEP,
+} from "@/lib/const/liveDemo";
+import {
+  buildActivityLog,
+  buildCallouts,
+  buildLiveRows,
+  buildMarkers,
+  buildWeekLoop,
+  countScoredWeeks,
+} from "@/lib/utils/liveDemo";
 import ForecastChart from "../forecastDashboard/ForecastChart";
 import DecisionPrompt from "./DecisionPrompt";
 import { getAloneMark, getAssistedMark, makeDecisionDot } from "./decisionDots";
 import DemoIntro from "./DemoIntro";
+import DemoSettings from "./DemoSettings";
 import EventFeed from "./EventFeed";
 import PlaybackControls from "./PlaybackControls";
 import RunSummary from "./RunSummary";
 import Scoreboard from "./Scoreboard";
+import { useAiSuggestion } from "./useAiSuggestion";
 import { useLiveDemo } from "./useLiveDemo";
 import WeeklyLoop from "./WeeklyLoop";
 
@@ -24,16 +38,31 @@ const SERIES_WITH_MARKERS = LIVE_SERIES.map((series) => {
   if (series.key === "assisted") return { ...series, dot: makeDecisionDot(getAssistedMark, series.color) };
   return series;
 });
+const COLOR_BY_SERIES = Object.fromEntries(LIVE_SERIES.map((series) => [series.key, series.color]));
+const IDLE_HINT_STYLE = { color: TEXT_SECONDARY, background: palette.gray.light3 };
+const BRIEF_STYLE = { background: palette.blue.light3, border: `1px solid ${palette.blue.light2}` };
+
+const scrollBehavior = () =>
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 
 /**
- * The live demo: sales arrive a week at a time, the weekly loop shows the agent checking and raising
- * alarms, and the presenter plays the consultant with the agent's input, against the same consultant
- * working alone.
+ * The live demo, full width: settings on the left; playback, the weekly pipeline, this week at a
+ * glance, your decision and the chart in the middle; the running error and the weekly log on the
+ * right. Columns stack on narrower screens.
  */
 export default function LiveDemo() {
   const demo = useLiveDemo();
   const [hiddenSeries, setHiddenSeries] = useState(() => new Set(DEFAULT_HIDDEN_SERIES));
   const { data, rows, pending, revealed, phase, status } = demo;
+  const ai = useAiSuggestion({
+    storeId: demo.storeId,
+    decisions: demo.decisions,
+    threshold: demo.threshold,
+    seed: demo.seed,
+    metric: demo.metric,
+    forecastMode: demo.forecastMode,
+    pending,
+  });
 
   const config = data?.config ?? null;
   const current = revealed > 0 ? rows[revealed - 1] : null;
@@ -45,14 +74,27 @@ export default function LiveDemo() {
   const markers = buildMarkers(rows, revealed, pending, activeStep).map((marker) => ({
     x: marker.x,
     ...LIVE_MARKERS[marker.kind],
+    chartLabel: marker.isFirst ? LIVE_MARKERS[marker.kind].chartLabel : undefined,
   }));
+  const callouts = buildCallouts(rows, revealed, activeStep)
+    .filter((callout) => !hiddenSeries.has(callout.series))
+    .map((callout) => ({ ...callout, color: COLOR_BY_SERIES[callout.series] }));
   const revealedEventDate = isDone ? (data?.summary?.event_date ?? null) : null; // only at the end
   const defaultThreshold = config?.default_threshold_pct ?? null;
   const threshold = demo.threshold ?? defaultThreshold;
   const isRunning = status === STATUS.PLAYING || status === STATUS.AWAITING;
+  const summary = isDone ? (data?.summary ?? null) : null;
+  const summaryRef = useRef(null);
 
-  const handleStoreChange = (event) => demo.setStoreId(Number(event.target.value));
-  const handleThresholdReset = () => demo.setThreshold(null);
+  const handleShowResults = useCallback(() => {
+    summaryRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+  }, []);
+
+  // The reveal sits below the chart, so bring it into view when the run ends
+  useEffect(() => {
+    if (summary) handleShowResults();
+  }, [summary, handleShowResults]);
+
   const handleToggleSeries = (key) => {
     setHiddenSeries((previous) => {
       const next = new Set(previous);
@@ -63,129 +105,99 @@ export default function LiveDemo() {
   };
 
   return (
-    <Body as="div" className="flex flex-col gap-4 p-8 w-full max-w-5xl">
+    <Body as="div" className="flex w-full flex-col gap-3 py-2">
       <DemoIntro />
 
-      <div className="flex flex-wrap items-center gap-6">
-        <label className="flex items-center gap-2">
-          Store
-          <select
-            className="border rounded px-2 py-1 font-[inherit]"
-            value={demo.storeId}
-            onChange={handleStoreChange}
-          >
-            {STORE_IDS.map((id) => (
-              <option key={id} value={id}>
-                {id}
-              </option>
-            ))}
-          </select>
-        </label>
-        <PlaybackControls
-          status={status}
-          speed={demo.speed}
-          onStart={demo.handleStart}
-          onPauseToggle={demo.handlePauseToggle}
-          onStep={demo.handleStep}
-          onRestart={demo.handleRestart}
-          onSpeedChange={demo.setSpeed}
-        />
-      </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)_21rem]">
+        <DemoSettings demo={demo} threshold={threshold} defaultThreshold={defaultThreshold} />
 
-      <details className="text-sm">
-        <summary className="cursor-pointer">Settings</summary>
-        <div className="pt-3">
-          <label className="mb-2 flex items-center gap-2">
-            Agent forecast
-            <select
-              className="rounded border px-2 py-1 font-[inherit]"
-              value={demo.forecastMode}
-              onChange={(event) => demo.setForecastMode(event.target.value)}
-            >
-              <option value="fixed">Fixed</option>
-              <option value="adaptive">Adaptive</option>
-            </select>
-          </label>
-          <p className="mb-3 max-w-3xl" style={{ color: TEXT_SECONDARY }}>
-            <strong>Fixed:</strong> the agent&apos;s forecast reacts to new sales at the store&apos;s usual rate
-            (its fitted alpha). <strong>Adaptive:</strong> a LangGraph workflow chooses alpha each week from
-            recent forecast errors. The hidden Fixed-alpha forecast line is what Consultant alone adopts when
-            it adjusts.
-          </p>
-          <SweepControls
-            hideStore
-            storeId={demo.storeId}
-            onStoreChange={demo.setStoreId}
-            threshold={threshold}
-            defaultThreshold={defaultThreshold}
-            onThresholdChange={demo.setThreshold}
-            onReset={handleThresholdReset}
-            seed={demo.seed}
-            onSeedChange={demo.setSeed}
-            onReroll={demo.handleReroll}
-            metric={demo.metric}
-            onMetricChange={demo.setMetric}
-          />
-          <p className="pt-2" style={{ color: TEXT_SECONDARY }}>
-            Changing a setting restarts the demo. The documented threshold shows once a run has begun.
-          </p>
-        </div>
-      </details>
-
-      {demo.error && <p role="alert">{demo.error}</p>}
-
-      <WeeklyLoop loop={loop} isRunning={isRunning} />
-
-      {status === STATUS.AWAITING && pending && (
-        <DecisionPrompt
-          prompt={pending}
-          isBusy={false}
-          onDecide={demo.handleDecide}
-          onAutopilot={demo.handleAutopilot}
-        />
-      )}
-      {status === STATUS.LOADING && pending && (
-        <DecisionPrompt prompt={pending} isBusy onDecide={demo.handleDecide} onAutopilot={demo.handleAutopilot} />
-      )}
-
-      {chartRows && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 flex flex-col gap-2">
-            <ForecastChart
-              series={chartRows}
-              eventDate={revealedEventDate}
-              seriesDefs={SERIES_WITH_MARKERS}
-              endLabels={false}
-              hiddenSeries={hiddenSeries}
-              onToggleSeries={handleToggleSeries}
-              markers={markers}
-            />
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm" style={{ color: TEXT_SECONDARY }}>
-              {Object.values(LIVE_MARKERS).map((marker) => (
-                <span key={marker.label} className="flex items-center gap-2">
-                  <span
-                    aria-hidden
-                    style={{ height: 14, borderLeft: `2px ${marker.dash ? "dashed" : "solid"} ${marker.color}` }}
-                  />
-                  {marker.label}
-                </span>
-              ))}
-              <span>On consultant lines: filled dot = Adjust, hollow ring = Hold</span>
-            </div>
-            <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
-              Baseline and Fixed-alpha forecast start hidden. Use the legend checkboxes to show or hide lines.
+        <div className="flex min-w-0 flex-col gap-3">
+          {status === STATUS.IDLE && (
+            <p className="rounded-lg p-3 text-sm" style={BRIEF_STYLE}>
+              <strong style={{ color: TEXT_PRIMARY }}>{PLANNER_BRIEF.title}</strong>{" "}
+              <span style={{ color: TEXT_SECONDARY }}>{PLANNER_BRIEF.body}</span>
             </p>
-          </div>
-          <div className="flex flex-col gap-6">
-            <Scoreboard rmse={current?.rmse ?? null} scoredWeeks={countScoredWeeks(rows, revealed)} />
-            <EventFeed entries={buildFeed(rows, revealed)} />
-          </div>
-        </div>
-      )}
+          )}
+          <PlaybackControls
+            status={status}
+            speed={demo.speed}
+            onStart={demo.handleStart}
+            onPauseToggle={demo.handlePauseToggle}
+            onStep={demo.handleStep}
+            onRestart={demo.handleRestart}
+            onSpeedChange={demo.setSpeed}
+            onShowResults={handleShowResults}
+          />
+          {demo.error && <p role="alert">{demo.error}</p>}
 
-      {status === STATUS.DONE && data?.summary && (
-        <RunSummary summary={data.summary} forecastMode={config?.forecast_mode} />
-      )}
+          <WeeklyLoop loop={loop} isRunning={isRunning} />
+
+          {chartRows ? (
+            <div className="flex flex-col gap-1.5">
+              <ForecastChart
+                series={chartRows}
+                eventDate={revealedEventDate}
+                seriesDefs={SERIES_WITH_MARKERS}
+                endLabels={false}
+                hiddenSeries={hiddenSeries}
+                onToggleSeries={handleToggleSeries}
+                secondaryKeys={REFERENCE_LIVE_LINE_KEYS}
+                height={LIVE_CHART_HEIGHT}
+                markers={markers}
+                callouts={callouts}
+              />
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" style={{ color: TEXT_SECONDARY }}>
+                {Object.values(LIVE_MARKERS).map((marker) => (
+                  <span key={marker.label} className="flex items-center gap-1.5">
+                    <span
+                      aria-hidden
+                      style={{ height: 12, borderLeft: `2px ${marker.dash ? "dashed" : "solid"} ${marker.color}` }}
+                    />
+                    {marker.label}
+                  </span>
+                ))}
+                <span>Dots on consultant lines: filled = adjusted, hollow = held</span>
+              </div>
+            </div>
+          ) : (
+            <p className="rounded-lg p-6 text-center" style={IDLE_HINT_STYLE}>
+              Press <strong>Start the demo</strong> to begin replaying weekly sales. The chart appears here.
+            </p>
+          )}
+
+          {status === STATUS.AWAITING && pending && (
+            <DecisionPrompt
+              prompt={pending}
+              rows={rows}
+              isBusy={false}
+              onDecide={demo.handleDecide}
+              onAutopilot={demo.handleAutopilot}
+              ai={ai}
+            />
+          )}
+          {status === STATUS.LOADING && pending && (
+            <DecisionPrompt
+              prompt={pending}
+              rows={rows}
+              isBusy
+              onDecide={demo.handleDecide}
+              onAutopilot={demo.handleAutopilot}
+              ai={ai}
+            />
+          )}
+
+          {summary && (
+            <div ref={summaryRef} className="scroll-mt-4">
+              <RunSummary summary={summary} forecastMode={config?.forecast_mode} />
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-6 lg:col-start-2 xl:col-start-3 xl:row-start-1">
+          <Scoreboard rmse={current?.rmse ?? null} scoredWeeks={countScoredWeeks(rows, revealed)} />
+          <EventFeed groups={buildActivityLog(rows, revealed, pending, phase, isDone)} />
+        </div>
+      </div>
     </Body>
   );
 }

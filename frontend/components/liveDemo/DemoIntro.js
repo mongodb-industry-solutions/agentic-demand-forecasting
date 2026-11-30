@@ -1,43 +1,39 @@
-import { H2 } from "@leafygreen-ui/typography";
+import { palette } from "@leafygreen-ui/palette";
+import { H3 } from "@leafygreen-ui/typography";
 
-import { LINE_WIDTH, LIVE_SERIES, TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/const/chart";
-import { DEMO_STORY, LINE_GUIDE } from "@/lib/const/liveDemo";
+import { LIVE_SERIES, TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/const/chart";
+import { DEMO_STORY } from "@/lib/const/liveDemo";
 
-const SERIES_BY_KEY = Object.fromEntries(LIVE_SERIES.map((series) => [series.key, series]));
+const ASSISTED_SERIES = LIVE_SERIES.find((series) => series.key === "assisted");
 
 /**
- * The demo's story in plain language, and a guide to the chart lines grouped by approach.
+ * Compact header: the demo's story in one sentence, and a clear role badge identifying the user
+ * as the "Consultant + AI agent" line without duplicating the interactive chart legend.
  */
 export default function DemoIntro() {
   return (
-    <header className="flex flex-col gap-3">
-      <H2>Forecasting through a shock</H2>
-      <p className="max-w-4xl" style={{ color: TEXT_SECONDARY }}>
-        {DEMO_STORY}
-      </p>
-      <div className="grid grid-cols-1 gap-4 text-sm md:grid-cols-3">
-        {LINE_GUIDE.map((group) => (
-          <div key={group.heading} className="flex flex-col gap-2">
-            <p className="font-semibold" style={{ color: TEXT_PRIMARY }}>
-              {group.heading}
-            </p>
-            {group.lines.map(({ key, text }) => {
-              const series = SERIES_BY_KEY[key];
-              return (
-                <p key={key} className="flex gap-2" style={{ color: TEXT_SECONDARY }}>
-                  <span
-                    aria-hidden
-                    className="mt-2 shrink-0"
-                    style={{ width: 16, borderTop: `${series.width ?? LINE_WIDTH}px ${series.dash ? "dashed" : "solid"} ${series.color}` }}
-                  />
-                  <span>
-                    <strong style={{ color: TEXT_PRIMARY }}>{series.label}:</strong> {text}
-                  </span>
-                </p>
-              );
-            })}
-          </div>
-        ))}
+    <header className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between xl:gap-8">
+      <div className="flex max-w-2xl flex-col gap-1">
+        <H3>Forecasting through a shock</H3>
+        <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
+          {DEMO_STORY}
+        </p>
+      </div>
+      <div
+        className="flex shrink-0 flex-col gap-0.5 self-start rounded-lg px-3.5 py-2 text-sm xl:self-center"
+        style={{ background: palette.purple.light3, border: `1px solid ${palette.purple.light2}` }}
+      >
+        <div className="flex items-center gap-2 font-semibold" style={{ color: palette.purple.dark2 }}>
+          <span
+            aria-hidden
+            className="shrink-0"
+            style={{ width: 18, borderTop: `3px solid ${ASSISTED_SERIES.color}` }}
+          />
+          <span>You play: Consultant + AI agent</span>
+        </div>
+        <p className="text-xs" style={{ color: TEXT_PRIMARY }}>
+          Choose Adjust or Hold at monthly reviews and agent alarms.
+        </p>
       </div>
     </header>
   );

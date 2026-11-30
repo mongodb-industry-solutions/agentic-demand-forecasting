@@ -4,96 +4,141 @@ import { palette } from "@leafygreen-ui/palette";
 
 import { TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/const/chart";
 import { formatDate, formatSales } from "@/lib/utils/forecastChart";
-import { formatSignedPercent } from "@/lib/utils/liveDemo";
+import { describeRecentSales, describeReactionSpeed, formatSignedPercent } from "@/lib/utils/liveDemo";
 import AiSuggestion from "./AiSuggestion";
 
 const REASON_TEXT = {
-  scheduled: "Monthly review",
-  agent_flag: "Agent alert: its event check raised a flag. It suggests reviewing now.",
-  agent_gap: "Agent alert: the gap between your published forecast and the agent's next-week forecast is large enough to review.",
+  scheduled: null,
+  agent_flag: "The agent spotted a shift in this store's sales and flagged it between monthly reviews.",
+  agent_gap: "The agent's forecast for next week moved far enough from yours to flag a review.",
+};
+
+const CARD_STYLES = {
+  alarm: {
+    card: { background: palette.red.light3, border: `2px solid ${palette.red.base}` },
+    badge: { background: palette.red.base, color: palette.white },
+    badgeLabel: "Agent alarm",
+    glyph: "Bell",
+  },
+  review: {
+    card: { background: palette.purple.light3, border: `1px solid ${palette.purple.light2}` },
+    badge: { background: palette.purple.light2, color: palette.purple.dark2 },
+    badgeLabel: "Monthly review",
+    glyph: "Calendar",
+  },
 };
 
 /**
- * The presenter's decision card: what the forecast has done, what the agent says, what the rule
- * advises, and the two choices. Adjust shows what it would change before it is clicked.
+ * The presenter's decision card, in plain words: how sales compared with your forecast, what the
+ * agent forecasts, and what Hold and Adjust do. The simple rule's numbers sit in the small print.
  * @param prompt the replay's pending prompt
+ * @param rows replay rows so far, used to describe recent sales
  * @param isBusy true while the next stretch of the replay is loading
- * @param onDecide called with "adjust" or "hold"
- * @param onAutopilot called when the presenter wants the rule to decide the rest
+ * @param onDecide called with "adjust", "hold", or "custom" and an amount
+ * @param onAutopilot called when the presenter wants the simple rule to decide the rest
  * @param ai state from useAiSuggestion: the AI agent's second opinion on this decision, with its own amount
  */
-export default function DecisionPrompt({ prompt, isBusy, onDecide, onAutopilot, ai }) {
+export default function DecisionPrompt({ prompt, rows, isBusy, onDecide, onAutopilot, ai }) {
   const handleAdjust = () => onDecide("adjust");
   const handleHold = () => onDecide("hold");
-  const ruleSaysAdjust = prompt.rule_advice === "adjust";
-  const metricLabel = prompt.metric === "mape" ? "average miss" : "lean";
+  const isAlarm = prompt.reason === "agent_flag" || prompt.reason === "agent_gap";
+  const theme = isAlarm ? CARD_STYLES.alarm : CARD_STYLES.review;
+  const ruleAdvice = prompt.rule_advice === "adjust" ? "Adjust" : "Hold";
+  const isOverLimit = prompt.rule_advice === "adjust";
+  const windowLabel =
+    prompt.weeks_since_last === 1
+      ? "over the 1 week since your last call"
+      : `over the last ${prompt.weeks_since_last} weeks since your last call`;
+  const missText =
+    prompt.metric === "mape"
+      ? `your forecast error (MAPE) is ${prompt.drift_pct.toFixed(1)}% ${windowLabel}`
+      : `your misses have leaned ${prompt.drift_pct.toFixed(1)}% to one side ${windowLabel}`;
   // Before the event the agent has not started learning, and right after an Adjust it equals yours.
   const agentAgrees = formatSales(prompt.agent_forecast) === formatSales(prompt.published);
+  const change = formatSignedPercent(prompt.change_pct_if_adjusted);
+  const recentSales = describeRecentSales(rows, prompt);
   const model = prompt.agent_model;
+
+  const adjustButton = (
+    <Button variant={agentAgrees ? "default" : "primary"} onClick={handleAdjust} disabled={isBusy}>
+      {agentAgrees ? "Adjust (no change)" : `Adjust to ${formatSales(prompt.agent_forecast)} (${change})`}
+    </Button>
+  );
+  const holdButton = (
+    <Button variant={agentAgrees ? "primary" : "default"} onClick={handleHold} disabled={isBusy}>
+      Hold at {formatSales(prompt.published)}
+    </Button>
+  );
 
   return (
     <section
       aria-label="Your decision"
-      className="rounded p-4 flex flex-col gap-3"
-      style={{ background: palette.purple.light3, border: `1px solid ${palette.purple.light2}` }}
+      className="flex flex-col gap-2.5 rounded-lg p-3.5"
+      style={theme.card}
     >
-      <header>
-        <h3 className="font-semibold" style={{ color: TEXT_PRIMARY }}>
-          Forecast for the week of {formatDate(prompt.week_start)}: your call
-        </h3>
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+            style={theme.badge}
+          >
+            <Icon glyph={theme.glyph} size={14} />
+            {theme.badgeLabel}
+          </span>
+          <h3 className="font-semibold" style={{ color: TEXT_PRIMARY }}>
+            Your call: forecast for week of {formatDate(prompt.week_start)}
+          </h3>
+        </div>
+        <span className="text-xs font-medium" style={{ color: palette.purple.dark2 }}>
+          Consultant + AI agent (You)
+        </span>
+      </header>
+
+      {REASON_TEXT[prompt.reason] && (
         <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
           {REASON_TEXT[prompt.reason]}
         </p>
-      </header>
-
-      <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-        <div>
-          <dt style={{ color: TEXT_SECONDARY }}>Your current forecast</dt>
-          <dd className="text-xl font-semibold">{formatSales(prompt.published)}</dd>
-          <dd style={{ color: TEXT_SECONDARY }}>
-            {prompt.weeks_since_last} {prompt.weeks_since_last === 1 ? "week" : "weeks"} since your last call
-          </dd>
-        </div>
-        <div>
-          <dt style={{ color: TEXT_SECONDARY }}>Agent&apos;s forecast for next week</dt>
-          <dd className="text-xl font-semibold">{formatSales(prompt.agent_forecast)}</dd>
-          <dd style={{ color: TEXT_SECONDARY }}>
-            {agentAgrees ? "Same as yours, nothing to change" : `${formatSignedPercent(prompt.change_pct_if_adjusted)} vs yours`}
-            {prompt.agent_flagged ? ", event flag raised" : ""}
-          </dd>
-        </div>
-        <div>
-          <dt style={{ color: TEXT_SECONDARY }}>How far off you have been ({metricLabel})</dt>
-          <dd className="text-xl font-semibold">{prompt.drift_pct.toFixed(1)}%</dd>
-          <dd style={{ color: TEXT_SECONDARY }}>
-            The rule recommends <strong style={{ color: TEXT_PRIMARY }}>{ruleSaysAdjust ? "Adjust" : "Hold"}</strong>{" "}
-            for your forecast (threshold: {prompt.threshold_pct.toFixed(1)}%). You can choose either.
-          </dd>
-        </div>
-      </dl>
-
-      {model && (
-        <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
-          {model.reason === "recent_error"
-            ? `The LangGraph agent selected alpha ${model.alpha.toFixed(2)} using candidate forecast errors over the last ${model.scored_weeks} observed weeks. Fitted alpha: ${model.base_alpha.toFixed(2)}. Higher alpha gives recent sales more weight.`
-            : `The agent is collecting feedback and keeping the fitted alpha (${model.base_alpha.toFixed(2)}). Candidates need different past predictions before their errors can distinguish them.`}
-        </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" onClick={handleAdjust} disabled={isBusy}>
-          {agentAgrees
-            ? "Adjust (no change)"
-            : `Adjust to ${formatSales(prompt.agent_forecast)} (${formatSignedPercent(prompt.change_pct_if_adjusted)})`}
-        </Button>
-        <Button onClick={handleHold} disabled={isBusy}>
-          Hold at {formatSales(prompt.published)}
-        </Button>
+      <p className="text-sm" style={{ color: TEXT_PRIMARY }}>
+        {recentSales && <strong>{recentSales} </strong>}
+        {agentAgrees
+          ? "The agent's forecast matches yours, so Adjust would change nothing."
+          : `The agent forecasts ${formatSales(prompt.agent_forecast)} for next week (${change} vs. your ${formatSales(prompt.published)}).`}
+      </p>
+
+      <ul className="flex flex-col gap-1 text-xs" style={{ color: TEXT_SECONDARY }}>
+        <li>
+          Simple rule: <strong style={{ color: TEXT_PRIMARY }}>{ruleAdvice}</strong> — {missText},{" "}
+          {isOverLimit ? "over" : "within"} its {prompt.threshold_pct.toFixed(1)}% limit.
+          {isAlarm && " (Consultant alone checks on its own monthly schedule, not on alarms.)"}
+        </li>
+        {model && (
+          <li>
+            {model.reason === "recent_error"
+              ? `The agent is reacting to recent sales ${describeReactionSpeed(model.alpha, model.base_alpha)} (alpha ${model.alpha.toFixed(2)} vs. the store's ${model.base_alpha.toFixed(2)}), because that missed least over the last ${model.scored_weeks} weeks.`
+              : `The agent reacts to recent sales at the store's usual speed (alpha ${model.base_alpha.toFixed(2)}) until it has enough weeks to compare.`}
+          </li>
+        )}
+      </ul>
+
+      <div className="flex flex-wrap items-center gap-2.5">
+        {agentAgrees ? (
+          <>
+            {holdButton}
+            {adjustButton}
+          </>
+        ) : (
+          <>
+            {adjustButton}
+            {holdButton}
+          </>
+        )}
         <Button leftGlyph={<Icon glyph="Sparkle" />} onClick={ai.handleAsk} disabled={isBusy || ai.status === "loading"}>
-          AI Agent suggestion
+          Ask AI Agent
         </Button>
         <Button size="small" onClick={onAutopilot} disabled={isBusy}>
-          Follow the rule&apos;s advice at all remaining prompts
+          Let the simple rule decide the rest
         </Button>
       </div>
 

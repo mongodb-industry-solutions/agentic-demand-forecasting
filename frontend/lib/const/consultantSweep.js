@@ -9,7 +9,7 @@ export const DEFAULT_SEED = 0;
 export const DEBOUNCE_MS = 150; // wait for the slider to settle before calling the backend
 
 export const METRIC_OPTIONS = [
-  { value: "mape", label: "MAPE", hint: "average size of the miss" },
-  { value: "bias", label: "Signed bias", hint: "do misses lean one way" },
+  { value: "mape", label: "Average miss (MAPE)", hint: "how big the misses are" },
+  { value: "bias", label: "One-sided miss (bias)", hint: "whether misses lean one way" },
 ];
 export const DEFAULT_METRIC = METRIC_OPTIONS[0].value;

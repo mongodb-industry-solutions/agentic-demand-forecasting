@@ -21,11 +21,13 @@ const DEFAULT_TICKS_ID = "consultant-default-threshold";
  * @param metric "mape" or "bias"
  * @param storeId selected store
  * @param hideStore true when the page already has its own store picker
+ * @param stacked true to lay the controls out in one column, e.g. in a narrow side panel
  * @param onStoreChange, onThresholdChange, onSeedChange, onMetricChange, onReroll, onReset change handlers
  */
 export default function SweepControls({
   storeId,
   hideStore = false,
+  stacked = false,
   onStoreChange,
   threshold,
   defaultThreshold,
@@ -45,10 +47,13 @@ export default function SweepControls({
   };
   const handleMetric = (event) => onMetricChange(event.target.value);
 
-  const isAtDefault = defaultThreshold != null && threshold === defaultThreshold;
+  const isAtDefault = defaultThreshold == null || threshold === defaultThreshold;
 
   return (
-    <section aria-label="Consultant controls" className="grid grid-cols-1 md:grid-cols-3 gap-6">
+    <section
+      aria-label="Consultant controls"
+      className={stacked ? "flex flex-col gap-5" : "grid grid-cols-1 md:grid-cols-3 gap-6"}
+    >
       {!hideStore && (
         <div className="flex flex-col gap-1">
           <label className="flex items-center gap-2">
@@ -70,7 +75,7 @@ export default function SweepControls({
 
       <div className="flex flex-col gap-1">
         <label htmlFor="consultant-threshold" className="font-semibold">
-          Reaction threshold: {threshold == null ? "…" : `${threshold.toFixed(1)}%`}
+          Miss limit: {threshold == null ? "Set when run starts" : `${threshold.toFixed(1)}%`}
         </label>
         <input
           id="consultant-threshold"
@@ -89,7 +94,7 @@ export default function SweepControls({
           </datalist>
         )}
         <p className="text-sm flex items-center gap-2" style={{ color: TEXT_SECONDARY }}>
-          Documented default: {defaultThreshold == null ? "…" : `${defaultThreshold.toFixed(1)}%`}
+          Default for this store: {defaultThreshold == null ? "Set on start" : `${defaultThreshold.toFixed(1)}%`}
           <Button size="xsmall" onClick={onReset} disabled={isAtDefault}>
             Reset
           </Button>
@@ -103,7 +108,7 @@ export default function SweepControls({
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
           <label htmlFor="consultant-seed" className="font-semibold">
-            Review timing (seed)
+            Review timing
           </label>
           <div className="flex items-center gap-2">
             <input
@@ -121,24 +126,27 @@ export default function SweepControls({
             </Button>
           </div>
           <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
-            Reviews land a few days early or late, like real ones. The seed picks which.
+            Reviews land a few days early or late, like real ones. Each number gives a different schedule.
           </p>
         </div>
 
-        <fieldset className="flex flex-col gap-1">
-          <legend className="font-semibold">How a miss is measured</legend>
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="mb-1 font-semibold">How a miss is measured</legend>
           {METRIC_OPTIONS.map((option) => (
-            <label key={option.value} className="flex items-center gap-2">
+            <label key={option.value} className="flex items-start gap-2">
               <input
                 type="radio"
                 name="consultant-metric"
+                className="mt-1 shrink-0"
                 value={option.value}
                 checked={metric === option.value}
                 onChange={handleMetric}
               />
-              {option.label}
-              <span className="text-sm" style={{ color: TEXT_SECONDARY }}>
-                ({option.hint})
+              <span>
+                <span>{option.label}</span>{" "}
+                <span className="text-xs" style={{ color: TEXT_SECONDARY }}>
+                  ({option.hint})
+                </span>
               </span>
             </label>
           ))}

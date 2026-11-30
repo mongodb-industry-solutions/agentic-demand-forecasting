@@ -16,9 +16,13 @@ const DIVIDER = { borderTop: `1px solid ${palette.gray.light2}` };
  */
 function TitleWithStatus({ title, status }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <Subtitle>{title}</Subtitle>
-      {status && <StatusBadge status={status} />}
+    <div className="flex items-start justify-between gap-2">
+      <Subtitle className="min-w-0">{title}</Subtitle>
+      {status && (
+        <span className="shrink-0">
+          <StatusBadge status={status} />
+        </span>
+      )}
     </div>
   );
 }

@@ -14,11 +14,11 @@ export const TALK_TRACK = [
         heading: "Live demo: you are the consultant",
         body: [
           "Press Start. Sales arrive one week at a time. The green line is the agent, adapting by itself every week. The dotted purple line is a consultant working alone on a monthly review. The thick purple line is yours.",
-          "Every few weeks the demo stops and asks for your call. You see your forecast, what the agent says, how far off you have been, and what the rule would do. Choose Adjust, which moves to the agent's number, or Hold.",
+          "Every few weeks the demo stops and asks for your call. You see how sales compared with your forecast, what the agent forecasts, and what the simple rule would do. Choose Adjust, which moves to the agent's number, or Hold.",
           "The first few reviews are calm weeks, so Hold is usually right. Nothing tells you when something changes: you have to notice it in the numbers, or in the agent's alert.",
           "The agent's help is timing. It raises a flag the week something changes and offers its forecast as a ready answer. Its method is the same, so expect a modest gain, not a miracle.",
-          "If you hold through the change, your line stays stuck high and the running error shows the cost. 'Let the rule decide the rest' lets the automatic consultant finish the run.",
-          "At the end the demo reveals when the competitor opened and lists each of your calls next to the rule's advice.",
+          "If you hold through the change, your line stays stuck high and the typical weekly miss shows the cost. 'Let the simple rule decide the rest' lets the automatic consultant finish the run.",
+          "At the end the demo scrolls to the reveal: when the competitor opened, and each of your calls next to what the simple rule said.",
         ],
       },
       {
@@ -36,8 +36,8 @@ export const TALK_TRACK = [
         heading: "Try the consultant yourself",
         body: [
           "Below the first chart, a purple line shows a human planner. They review about once a month, and only change the forecast if it has clearly missed. Most real planning works this way.",
-          "Move the threshold slider: this is how big a miss has to be before the planner reacts. The mark on the slider is the starting value, chosen from how noisy the store was before the event, not tuned to look good.",
-          "Re-roll the review timing: real reviews are a few days early or late, so the seed changes when they land.",
+          "Move the miss limit slider: this is how big a miss has to be before the planner reacts. The mark on the slider is the starting value, chosen from how noisy the store was before the event, not tuned to look good.",
+          "Re-roll the review timing: real reviews are a few days early or late, and each number gives a different schedule.",
           "The chart below the numbers shows the same test run over 30 different timings. The shaded band is the best and worst case. Where the line is flat, the exact threshold does not matter.",
           "Baseline and agentic do not change when you move anything. Only the purple line is recomputed.",
         ],

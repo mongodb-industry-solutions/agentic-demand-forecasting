@@ -23,7 +23,7 @@ export default function AiSuggestion({ ai, prompt, isBusy, onDecide }) {
     return (
       <div className="flex items-center gap-2 rounded p-3 text-sm" style={PANEL_STYLE} aria-live="polite">
         <span aria-hidden className="h-2 w-2 animate-pulse rounded-full" style={{ background: palette.blue.base }} />
-        The AI agent is reviewing sales history, promotions, holidays, and how faster- or slower-reacting forecasts would do…
+        The AI agent is reviewing sales history, promotions, holidays, local news, weather, and how faster- or slower-reacting forecasts would do…
       </div>
     );
   }

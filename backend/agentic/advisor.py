@@ -5,21 +5,39 @@ gets the same decision and read-only tools, then recommends Hold, or Adjust with
 the forecasting agent's number, another alpha's forecast from compare_alphas, or a figure justified by
 promotions or holidays. It is advisory: the planner chooses whether to use it.
 
-Graph: agent <-> tools for at most MAX_TOOL_ROUNDS, then respond (structured output). Sales history
-and alpha comparisons stop before the decision week; promotions and holidays are planned in advance,
-so they can also look a few weeks ahead.
+Graph: agent <-> tools for at most MAX_TOOL_ROUNDS, then respond (structured output). Sales history,
+alpha comparisons, news and weather stop before the decision week; promotions and holidays are planned
+in advance, so they can also look a few weeks ahead. News and weather are read with a cutoff fixed to the
+decision week's start: the model only chooses how far back to look.
+
+With a checkpointer, every step of a run is saved under its own thread: the system prompt, the question,
+each model turn and tool call, each tool result, and the final suggestion. In MongoDB these go to
+ADVISOR_CHECKPOINT_COLLECTION and ADVISOR_CHECKPOINT_WRITES_COLLECTION, apart from the forecasting graph's.
 """
 
+import logging
 import math
+from collections.abc import Callable
+from datetime import datetime
 from typing import Literal
+from uuid import uuid4
 
 import pandas as pd
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool, tool
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.mongodb import MongoDBSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 from pydantic import BaseModel, Field
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
+
+logger = logging.getLogger(__name__)
+
+ADVISOR_CHECKPOINT_COLLECTION = "advisor_checkpoints"
+ADVISOR_CHECKPOINT_WRITES_COLLECTION = "advisor_checkpoint_writes"
 
 MAX_TOOL_ROUNDS = 4
 MAX_HISTORY_WEEKS = 26
@@ -30,13 +48,25 @@ MAX_ALPHAS = 8
 DEFAULT_ALPHAS = (0.1, 0.3, 0.5, 0.7, 0.9)
 MAX_SCORED_WEEKS = 8
 MAX_CHANGE_PCT = 50  # an amount further than this from the published forecast is rejected as unusable
+DEFAULT_NEWS_DAYS = 28
+MAX_NEWS_DAYS = 90
+DEFAULT_WEATHER_WEEKS = 4
+MAX_WEATHER_WEEKS = 12
+
+NewsCategory = Literal["competitor", "local_event", "local_business", "roadworks", "chain", "store_ops"]
+# Readers for one store, e.g. functools.partial(api.data_source.read_news, store_id)
+NewsReader = Callable[..., list[dict]]
+WeatherReader = Callable[..., list[dict]]
 
 SYSTEM_PROMPT = (
     "You give a second opinion on one weekly sales-forecast decision for a retail store. The planner "
     "can Hold (keep the current published forecast) or Adjust (publish a new forecast for next week). "
     "If you recommend Adjust, choose the amount: the forecasting agent's forecast, or a different one. "
     "Start with get_rules_agent_assessment, then check recent sales and whether promotions or holidays "
-    "explain recent or upcoming changes. Use compare_alphas to see how the same forecasting model would "
+    "explain recent or upcoming changes. Check get_news and get_weather for local events that could "
+    "explain a change; a single news item is a lead, not proof, so weigh it against the sales. When you "
+    "rely on a news item, name its week (for example 'week 9'); news and weather are simulated for this "
+    "demo, so say so briefly. Use compare_alphas to see how the same forecasting model would "
     "forecast next week if it weighted recent sales more (higher alpha) or less (lower alpha), and how "
     "each alpha has performed recently. Look for what simple rules can miss: short or holiday weeks, "
     "promotion weeks, and a sustained trend versus a one-off week. Base every number on tool results; "
@@ -110,10 +140,17 @@ def _alpha_paths(context: dict, week_index: int, alphas: list[float]) -> dict[fl
     return paths
 
 
-def make_advisor_tools(weekly: pd.DataFrame, prompt: dict, context: dict | None = None) -> list[BaseTool]:
-    """Read-only tools over one store's weekly data, bounded by the pending decision's week.
+def make_advisor_tools(
+    weekly: pd.DataFrame,
+    prompt: dict,
+    context: dict | None = None,
+    read_news: NewsReader | None = None,
+    read_weather: WeatherReader | None = None,
+) -> list[BaseTool]:
+    """Read-only tools over one store's data, bounded by the pending decision's week.
 
-    `context` (from analysis.replay.forecast_model_context) enables compare_alphas.
+    `context` (from analysis.replay.forecast_model_context) enables compare_alphas; `read_news` and
+    `read_weather` (bound to the store) enable get_news and get_weather.
     """
     decision_week = pd.Timestamp(prompt["week_start"])
     weekly = weekly.sort_values("WeekStart")
@@ -166,7 +203,10 @@ def make_advisor_tools(weekly: pd.DataFrame, prompt: dict, context: dict | None 
         columns = {"state_holiday_days": "StateHolidayDays", "school_holiday_days": "SchoolHolidayDays"}
         return calendar(columns, weeks_back, weeks_ahead, "Holidays")
 
-    tools = [get_rules_agent_assessment, get_sales_history, get_promotions, get_holidays]
+    tools = [
+        get_rules_agent_assessment, get_sales_history, get_promotions, get_holidays,
+        *_context_tools(prompt, read_news, read_weather),
+    ]
     if context is None:
         return tools
 
@@ -208,13 +248,133 @@ def make_advisor_tools(weekly: pd.DataFrame, prompt: dict, context: dict | None 
     return [*tools, compare_alphas]
 
 
-def build_advisor_graph(model: BaseChatModel, tools: list[BaseTool]):
-    """agent <-> tools until the agent stops calling tools or reaches MAX_TOOL_ROUNDS, then respond."""
+def _context_tools(prompt: dict, read_news: NewsReader | None, read_weather: WeatherReader | None) -> list[BaseTool]:
+    """get_news and get_weather. The cutoff is the decision week's start, fixed here rather than taken as a tool
+    argument, so the model can choose how far back to look but never see the decision week or later."""
+    before = datetime.fromisoformat(prompt["week_start"])
+    decision_week = prompt["week_index"] + 1  # 1-based, as the demo labels weeks
+
+    def demo_week(day: datetime) -> str:
+        weeks_back = -(-(before - day).days // 7)  # any day of the week before the decision is one week back
+        return f"week {decision_week - weeks_back}"
+
+    tools = []
+    if read_news is not None:
+
+        @tool
+        def get_news(days_back: int = DEFAULT_NEWS_DAYS, category: NewsCategory | None = None) -> dict:
+            """Local news for the store's area published before the decision week, newest first (at most 10
+            items), optionally for one category. Each item has the demo week it appeared in. Simulated demo data."""
+            days = max(1, min(int(days_back), MAX_NEWS_DAYS))
+            items = read_news(before=before, days_back=days, category=category)
+            if not items:
+                return {"count": 0, "note": f"No news in the {days} days before the decision week."}
+            return {
+                "count": len(items),
+                "items": [
+                    {
+                        "week": demo_week(item["published_at"]),
+                        "published": item["published_at"].date().isoformat(),
+                        "category": item["category"],
+                        "headline": item["headline"],
+                        "summary": item["summary"],
+                        **({"distance_m": item["distance_m"]} if "distance_m" in item else {}),
+                        "synthetic": item.get("synthetic", True),
+                    }
+                    for item in items
+                ],
+            }
+
+        tools.append(get_news)
+
+    if read_weather is not None:
+
+        @tool
+        def get_weather(weeks_back: int = DEFAULT_WEATHER_WEEKS) -> dict:
+            """Weekly weather before the decision week, newest first: average temperature (°C), days with rain,
+            and a condition (typical, heatwave, cold_snap, storm, heavy_rain). Simulated demo data."""
+            weeks = max(1, min(int(weeks_back), MAX_WEATHER_WEEKS))
+            rows = read_weather(before=before, weeks_back=weeks)
+            return {
+                "weeks": [
+                    {
+                        "week": demo_week(row["week_start"]),
+                        "week_start": row["week_start"].date().isoformat(),
+                        "avg_temp_c": row["avg_temp_c"],
+                        "rain_days": row["rain_days"],
+                        "condition": row["condition"],
+                    }
+                    for row in rows
+                ],
+                "synthetic": True,
+            }
+
+        tools.append(get_weather)
+    return tools
+
+
+class BestEffortWrites:
+    """Checkpoint-saver mixin: if the database refuses a write (e.g. a read-only user), log it once and let the
+    run finish unsaved instead of failing the suggestion. `failed` tells the caller afterwards."""
+
+    failed = False
+
+    def put(self, config, checkpoint, metadata, new_versions):
+        if not self.failed:
+            try:
+                return super().put(config, checkpoint, metadata, new_versions)
+            except PyMongoError as exc:
+                self._give_up(exc)
+        configurable = config["configurable"]
+        return {
+            "configurable": {
+                "thread_id": configurable["thread_id"],
+                "checkpoint_ns": configurable.get("checkpoint_ns", ""),
+                "checkpoint_id": checkpoint["id"],
+            }
+        }
+
+    def put_writes(self, config, writes, task_id, task_path=""):
+        if self.failed:
+            return
+        try:
+            super().put_writes(config, writes, task_id, task_path)
+        except PyMongoError as exc:
+            self._give_up(exc)
+
+    def _give_up(self, exc: PyMongoError) -> None:
+        logger.warning("Could not save the AI agent's checkpoints, so this run isn't saved: %s", exc)
+        self.failed = True
+
+
+class BestEffortMongoDBSaver(BestEffortWrites, MongoDBSaver):
+    """MongoDBSaver whose refused writes don't fail the run."""
+
+
+def build_advisor_checkpointer(client: MongoClient, db_name: str) -> BaseCheckpointSaver | None:
+    """Saver for advisor runs in their own collections, or None (runs aren't saved) if it can't be set up."""
+    try:
+        return BestEffortMongoDBSaver(
+            client,
+            db_name=db_name,
+            checkpoint_collection_name=ADVISOR_CHECKPOINT_COLLECTION,
+            writes_collection_name=ADVISOR_CHECKPOINT_WRITES_COLLECTION,
+        )
+    except PyMongoError as exc:  # creating the collections' indexes needs write access
+        logger.warning("AI agent runs won't be saved: could not set up '%s': %s", ADVISOR_CHECKPOINT_COLLECTION, exc)
+        return None
+
+
+def build_advisor_graph(model: BaseChatModel, tools: list[BaseTool], checkpointer: BaseCheckpointSaver | None = None):
+    """agent <-> tools until the agent stops calling tools or reaches MAX_TOOL_ROUNDS, then respond.
+
+    The system prompt is the first message in the state, so a checkpointed run records exactly what the model saw.
+    """
     model_with_tools = model.bind_tools(tools)
     structured = model.with_structured_output(Suggestion, method="function_calling")
 
     def agent(state: AdvisorState) -> dict:
-        response = model_with_tools.invoke([SystemMessage(SYSTEM_PROMPT), *state["messages"]])
+        response = model_with_tools.invoke(state["messages"])
         return {"messages": [response], "tool_rounds": state["tool_rounds"] + bool(response.tool_calls)}
 
     def route_after_agent(state: AdvisorState) -> str:
@@ -227,7 +387,7 @@ def build_advisor_graph(model: BaseChatModel, tools: list[BaseTool]):
         # Past the round limit the last message can request tools that never ran; models reject that history.
         if isinstance(messages[-1], AIMessage) and messages[-1].tool_calls:
             messages = messages[:-1]
-        suggestion = structured.invoke([SystemMessage(SYSTEM_PROMPT), *messages, HumanMessage(RESPOND_INSTRUCTION)])
+        suggestion = structured.invoke([*messages, HumanMessage(RESPOND_INSTRUCTION)])
         return {"suggestion": suggestion.model_dump()}
 
     builder = StateGraph(AdvisorState)
@@ -238,7 +398,7 @@ def build_advisor_graph(model: BaseChatModel, tools: list[BaseTool]):
     builder.add_conditional_edges("agent", route_after_agent, ["tools", "respond"])
     builder.add_edge("tools", "agent")
     builder.add_edge("respond", END)
-    return builder.compile()
+    return builder.compile(checkpointer=checkpointer)
 
 
 def _usable_suggestion(suggestion: dict, prompt: dict) -> dict:
@@ -261,21 +421,50 @@ def _usable_suggestion(suggestion: dict, prompt: dict) -> dict:
     return {**suggestion, "forecast": round(forecast), "alpha": round(alpha, 2) if valid_alpha else None}
 
 
-def run_advisor(model: BaseChatModel, weekly: pd.DataFrame, prompt: dict, context: dict | None = None) -> dict:
+def run_advisor(
+    model: BaseChatModel,
+    weekly: pd.DataFrame,
+    prompt: dict,
+    context: dict | None = None,
+    read_news: NewsReader | None = None,
+    read_weather: WeatherReader | None = None,
+    checkpointer: BaseCheckpointSaver | None = None,
+    run_info: dict | None = None,
+) -> dict:
     """Second opinion on the pending prompt: recommendation, forecast, alpha, confidence, rationale,
-    factors, and tools used. Raises AdvisorAnswerError if the model's amount can't be used."""
-    graph = build_advisor_graph(model, make_advisor_tools(weekly, prompt, context))
+    factors, and tools used. Raises AdvisorAnswerError if the model's amount can't be used.
+
+    With a checkpointer, every step is saved under a new thread whose metadata holds `run_info` (plain values such
+    as store_id and model) and the decision week. Its ID is returned as checkpoint_thread_id; None if not saved.
+    """
+    tools = make_advisor_tools(weekly, prompt, context, read_news, read_weather)
+    graph = build_advisor_graph(model, tools, checkpointer)
     trigger = TRIGGER_TEXT.get((prompt["kind"], prompt["reason"]), prompt["kind"])
     question = (
         f"The forecast for the week of {prompt['week_start']} is up for {trigger}. Should the planner Hold, "
         "or Adjust, and to what amount?"
     )
+    config = {"recursion_limit": 2 * MAX_TOOL_ROUNDS + 6}
+    thread_id = None
+    if checkpointer is not None:
+        info = run_info or {}
+        decision_week = prompt["week_index"] + 1
+        thread_id = f"advisor-{info.get('store_id', 'store')}-week{decision_week}-{uuid4().hex[:12]}"
+        config["configurable"] = {"thread_id": thread_id}
+        config["metadata"] = {
+            **info, "decision_week": decision_week, "decision_week_start": prompt["week_start"], "trigger": trigger,
+        }
     state = graph.invoke(
-        {"messages": [HumanMessage(question)], "tool_rounds": 0},
-        {"recursion_limit": 2 * MAX_TOOL_ROUNDS + 6},
+        {"messages": [SystemMessage(SYSTEM_PROMPT), HumanMessage(question)], "tool_rounds": 0}, config
     )
     tools_used = sorted({
         call["name"] for message in state["messages"] if isinstance(message, AIMessage) for call in message.tool_calls
     })
     suggestion = _usable_suggestion(state["suggestion"], prompt)
-    return {**suggestion, "factors": suggestion["factors"][:MAX_FACTORS], "tools_used": tools_used}
+    saved = thread_id is not None and not getattr(checkpointer, "failed", False)
+    return {
+        **suggestion,
+        "factors": suggestion["factors"][:MAX_FACTORS],
+        "tools_used": tools_used,
+        "checkpoint_thread_id": thread_id if saved else None,
+    }

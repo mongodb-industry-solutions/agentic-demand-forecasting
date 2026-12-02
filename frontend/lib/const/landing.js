@@ -51,7 +51,7 @@ export const HOW_IT_WORKS = {
       title: "The agent raises an alarm",
       body: "The alert shows what changed and suggests an updated forecast.",
       status: BUILD_STATUS.DEMO,
-      note: "Adaptive mode tunes how quickly the suggestion reacts to recent sales.",
+      note: "The agent tunes how quickly the suggestion reacts to recent sales.",
     },
     {
       title: "The planner decides",
@@ -76,7 +76,7 @@ export const TECHNOLOGIES = {
       title: "LangGraph with MongoDB checkpoints",
       body: "Runs the agent's steps and saves each one so it can be reviewed.",
       status: BUILD_STATUS.PARTIAL,
-      note: "Adaptive mode runs on LangGraph. The offline pipeline saves its steps to MongoDB; saving live alerts and decisions is next.",
+      note: "The live agent's weekly tuning runs on LangGraph. The offline pipeline saves its steps to MongoDB; saving live alerts and decisions is next.",
     },
     {
       title: "MongoDB change streams",

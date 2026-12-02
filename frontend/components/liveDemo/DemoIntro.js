@@ -8,7 +8,7 @@ const ASSISTED_SERIES = LIVE_SERIES.find((series) => series.key === "assisted");
 
 /**
  * Compact header: the demo's story in one sentence, and a clear role badge identifying the user
- * as the "Consultant + AI agent" line without duplicating the interactive chart legend.
+ * as the assisted line without duplicating the interactive chart legend.
  */
 export default function DemoIntro() {
   return (
@@ -29,10 +29,10 @@ export default function DemoIntro() {
             className="shrink-0"
             style={{ width: 18, borderTop: `3px solid ${ASSISTED_SERIES.color}` }}
           />
-          <span>You play: Consultant + AI agent</span>
+          <span>You play: {ASSISTED_SERIES.label}</span>
         </div>
         <p className="text-xs" style={{ color: TEXT_PRIMARY }}>
-          Choose Adjust or Hold at monthly reviews and agent alarms.
+          HITL means human in the loop: you choose Adjust or Hold at monthly reviews and agent alarms.
         </p>
       </div>
     </header>

@@ -1,3 +1,4 @@
+import { LIVE_LABELS } from "@/lib/const/chart";
 import { HOW_IT_WORKS } from "@/lib/const/landing";
 import { WEEK_STEP } from "@/lib/const/liveDemo";
 import { formatSales } from "@/lib/utils/forecastChart";
@@ -176,7 +177,7 @@ export const buildWeekLoop = (rows, revealed, pending, phase, isComplete) => {
 };
 
 /**
- * What happened in one revealed week, in order: Consultant alone's review (it reviews before the
+ * What happened in one revealed week, in order: the static/manual forecast's review (it reviews before the
  * week's sales), then each step of the weekly loop that has run.
  */
 const describeWeek = (rows, weekIndex, pending, stepsRun) => {
@@ -207,7 +208,7 @@ const describeWeek = (rows, weekIndex, pending, stepsRun) => {
 };
 
 /**
- * The weekly log: every revealed week's steps and Consultant alone's reviews, newest week first.
+ * The weekly log: every revealed week's steps and the static/manual forecast's reviews, newest week first.
  * The latest week grows as its loop runs, so nothing is overwritten. Never names the competitor.
  * @param rows replay rows
  * @param revealed how many weeks are on screen
@@ -298,7 +299,7 @@ export const buildCallouts = (rows, revealed, activeStep) => {
       callouts.push({
         x: row.week_start,
         y: row.alone,
-        text: "Consultant alone first adjusts",
+        text: `${LIVE_LABELS.alone} first adjusts`,
         series: "alone",
         position: "bottom",
       });
@@ -328,7 +329,7 @@ export const describeOutcome = (rmse) => {
     if (difference === 0) return `about the same as ${label}`;
     return `${difference}% ${rmse.assisted < reference ? "lower" : "higher"} than ${label}`;
   };
-  return `Your forecast error was ${compare(rmse.alone, "the consultant working alone")} and ${compare(rmse.agent, "the agent on its own")}.`;
+  return `Your forecast error was ${compare(rmse.alone, LIVE_LABELS.alone)} and ${compare(rmse.agent, LIVE_LABELS.agent)}.`;
 };
 
 /**

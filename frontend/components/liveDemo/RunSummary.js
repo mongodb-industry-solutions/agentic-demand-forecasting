@@ -8,9 +8,8 @@ import { countAgreements, describeOutcome, formatDecision } from "@/lib/utils/li
  * End-of-run reveal: when the competitor actually opened, how the run read, and each of the
  * presenter's calls next to what the rule advised.
  * @param summary the replay's summary `{ event_date, rmse, scored_weeks, decisions }`
- * @param forecastMode the run's forecast mode
  */
-export default function RunSummary({ summary, forecastMode }) {
+export default function RunSummary({ summary }) {
   const { agreed, total } = countAgreements(summary.decisions);
 
   return (
@@ -30,9 +29,7 @@ export default function RunSummary({ summary, forecastMode }) {
       </header>
       <p>{describeOutcome(summary.rmse)}</p>
       <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
-        {forecastMode === "adaptive"
-          ? "This run compares both when each forecast is updated and how strongly it reacts to recent sales."
-          : "When Consultant alone adjusts, it switches to a forecast that reacts to recent sales at a fixed rate; Agentic reacts at the rate that best fit this store's past sales."}
+        This run compares both when each forecast is updated and how strongly it reacts to recent sales.
         {" "}You agreed with the simple rule on {agreed} of {total} calls.
       </p>
 

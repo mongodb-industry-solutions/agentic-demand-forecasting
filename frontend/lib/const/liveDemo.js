@@ -1,3 +1,5 @@
+import { LIVE_LABELS } from "./chart";
+
 /**
  * Playback and limits for the live demo; the decision cap must match the backend's pattern.
  * `stepMs` is how long each step of the weekly loop stays highlighted.
@@ -17,6 +19,8 @@ export const AI_TOOL_LABELS = {
   get_sales_history: "sales history",
   get_promotions: "promotions",
   get_holidays: "holidays",
+  get_news: "local news",
+  get_weather: "weather",
   compare_alphas: "faster vs. slower reaction to recent sales",
 };
 
@@ -34,11 +38,8 @@ export const WEEK_STEP = { DATA: 0, CHECK: 1, ALARM: 2, DECIDE: 3 };
 /** LeafyGreen icon for each step of the weekly pipeline. */
 export const WEEK_STEP_ICONS = ["Database", "Visibility", "Bell", "Person"];
 
-/** How the agent's forecast reacts to new sales, chosen in the settings panel. */
-export const FORECAST_MODES = [
-  { value: "fixed", label: "Fixed", hint: "the agent reacts to new sales at this store's usual speed." },
-  { value: "adaptive", label: "Adaptive", hint: "the agent re-tunes how fast it reacts each week, based on its recent misses." },
-];
+/** The live demo always runs the adaptive agent, which re-tunes how fast it reacts from its recent misses. */
+export const FORECAST_MODE = "adaptive";
 
 /** What each step does, shown under it in the weekly loop; what each step found goes to the weekly log. */
 export const WEEK_STEP_HINTS = [
@@ -53,8 +54,8 @@ export const DEMO_STORY =
 
 /** Shown above the Start button: who the visitor plays and what they're asked to judge. Never says when the change comes. */
 export const PLANNER_BRIEF = {
-  title: "You play Consultant + AI agent (solid purple line).",
-  body: "Sales arrive one week at a time. When the demo pauses, Hold keeps your forecast and Adjust switches to the agent's. There's no wrong answer: at the end you'll see when the change happened and how your calls compared with a consultant working alone.",
+  title: `You play ${LIVE_LABELS.assisted} (solid purple line).`,
+  body: `Sales arrive one week at a time. When the demo pauses, the "Hold" button keeps your forecast and the "Adjust" button switches to the agent's. There's no wrong answer: at the end you'll see when the change happened and how your calls compared with ${LIVE_LABELS.alone}.`,
 };
 
 /** One-line guide to the chart lines, in the story's order: what happened, the scheduled process, the agent. */

@@ -1,18 +1,17 @@
-import { GRID_COLOR, TEXT_SECONDARY } from "@/lib/const/chart";
-import { FORECAST_MODES } from "@/lib/const/liveDemo";
+import { GRID_COLOR, LIVE_LABELS, TEXT_SECONDARY } from "@/lib/const/chart";
 import { STORE_IDS } from "@/lib/const/stores";
 import SweepControls from "../consultantSweep/SweepControls";
 
 /**
- * Always-visible settings beside the live demo: the store, how the agent's forecast reacts, and the
- * consultant rule's threshold, review timing and miss measure. Any change restarts the run.
+ * Always-visible settings beside the live demo: the store, plus the consultant rule's threshold,
+ * review timing and miss measure under Advanced. Any change restarts the run. The agent always runs
+ * in adaptive mode, which is described here rather than offered as a choice.
  * @param demo state and setters from useLiveDemo
  * @param threshold the threshold in effect (the documented default until the presenter moves it)
  * @param defaultThreshold the documented default, or null until a run has loaded
  */
 export default function DemoSettings({ demo, threshold, defaultThreshold }) {
   const handleStoreChange = (event) => demo.setStoreId(Number(event.target.value));
-  const handleModeChange = (event) => demo.setForecastMode(event.target.value);
   const handleThresholdReset = () => demo.setThreshold(null);
 
   return (
@@ -37,25 +36,12 @@ export default function DemoSettings({ demo, threshold, defaultThreshold }) {
         </select>
       </label>
 
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 font-semibold">Agent forecast</legend>
-        {FORECAST_MODES.map((mode) => (
-          <label key={mode.value} className="flex items-start gap-2">
-            <input
-              type="radio"
-              name="forecast-mode"
-              className="mt-1"
-              value={mode.value}
-              checked={demo.forecastMode === mode.value}
-              onChange={handleModeChange}
-            />
-            <span>
-              <span className="font-semibold">{mode.label}:</span>{" "}
-              <span style={{ color: TEXT_SECONDARY }}>{mode.hint}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
+      <div className="flex flex-col gap-1">
+        <span className="font-semibold">Agent forecast</span>
+        <p style={{ color: TEXT_SECONDARY }}>
+          Adaptive: the agent re-tunes how fast it reacts to new sales each week, based on its recent misses.
+        </p>
+      </div>
 
       <details className="flex flex-col gap-3 pt-2" style={{ borderTop: `1px solid ${GRID_COLOR}` }}>
         <summary className="cursor-pointer select-none font-semibold">
@@ -78,8 +64,8 @@ export default function DemoSettings({ demo, threshold, defaultThreshold }) {
             onMetricChange={demo.setMetric}
           />
           <p className="text-xs" style={{ color: TEXT_SECONDARY }}>
-            The miss limit is the rule Consultant alone follows and also sets when the agent flags a gap
-            from your forecast. When Consultant alone adjusts, it switches to the Fixed-alpha reference line.
+            The miss limit is the rule {LIVE_LABELS.alone} follows and also sets when the agent flags a gap
+            from your forecast. When {LIVE_LABELS.alone} adjusts, it switches to the {LIVE_LABELS.fixed} line.
           </p>
         </div>
       </details>

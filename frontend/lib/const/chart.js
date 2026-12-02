@@ -6,9 +6,9 @@ import { palette } from "@leafygreen-ui/palette";
  * Colors live only on the marks; all text uses the text tokens below.
  */
 export const SERIES = [
-  { key: "actual", label: "Actual", color: palette.gray.dark2 },
+  { key: "actual", label: "Actual Sales", color: palette.gray.dark2 },
   { key: "baseline", label: "Baseline", color: palette.blue.base },
-  { key: "agentic", label: "Agentic", color: palette.green.dark1 },
+  { key: "agentic", label: "Agentic Adaptive Forecasting", color: palette.green.dark1 },
 ];
 
 /**
@@ -30,10 +30,12 @@ export const LIVE_SERIES = [
   SERIES[0],
   { ...SERIES[1], width: 1, dash: "4 4" },
   { ...SERIES[2], key: "agent" }, // the replay calls this line "agent"; the static results call it "agentic"
-  { key: "fixed", label: "Fixed-alpha forecast", color: palette.yellow.dark2, dash: "5 3" },
-  { key: "alone", label: "Consultant alone", color: palette.purple.dark2, curve: "stepAfter", dash: "6 4" },
-  { key: "assisted", label: "Consultant + AI agent (You)", color: palette.purple.base, curve: "stepAfter", width: 3 },
+  { key: "fixed", label: "Static Model", color: palette.yellow.dark2, dash: "5 3" },
+  { key: "alone", label: "Static/Manual Forecasting", color: palette.purple.dark2, curve: "stepAfter", dash: "6 4" },
+  { key: "assisted", label: "Agentic Adaptive Forecasting with HITL", color: palette.purple.base, curve: "stepAfter", width: 3 },
 ];
+/** Live-demo line labels by key, for text that names a line, so it always matches the legend. */
+export const LIVE_LABELS = Object.fromEntries(LIVE_SERIES.map((series) => [series.key, series.label]));
 export const SWEEP_BAND_COLOR = palette.purple.light2;
 
 /** Vertical markers on the live chart: scheduled reviews stay faint, agent alarms stand out. Only the first alarm is labeled. */

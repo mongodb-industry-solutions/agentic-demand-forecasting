@@ -13,7 +13,7 @@ const COMPACT_NODE_SIZE = 24;
 
 /**
  * Node and title styling for one step, by state. The alarm and decision steps use the alarm and
- * "Consultant + AI agent" colors while they run, so the pipeline matches the chart.
+ * assisted-line ("with HITL") colors while they run, so the pipeline matches the chart.
  */
 const getStepStyle = (state, index) => {
   const active = ACTIVE_COLOR_BY_STEP[index] ?? palette.green.dark1;

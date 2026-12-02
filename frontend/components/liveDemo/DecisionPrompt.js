@@ -2,7 +2,7 @@ import Button from "@leafygreen-ui/button";
 import Icon from "@leafygreen-ui/icon";
 import { palette } from "@leafygreen-ui/palette";
 
-import { TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/const/chart";
+import { LIVE_LABELS, TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/const/chart";
 import { formatDate, formatSales } from "@/lib/utils/forecastChart";
 import { describeRecentSales, describeReactionSpeed, formatSignedPercent } from "@/lib/utils/liveDemo";
 import AiSuggestion from "./AiSuggestion";
@@ -90,7 +90,7 @@ export default function DecisionPrompt({ prompt, rows, isBusy, onDecide, onAutop
           </h3>
         </div>
         <span className="text-xs font-medium" style={{ color: palette.purple.dark2 }}>
-          Consultant + AI agent (You)
+          {LIVE_LABELS.assisted}
         </span>
       </header>
 
@@ -111,7 +111,7 @@ export default function DecisionPrompt({ prompt, rows, isBusy, onDecide, onAutop
         <li>
           Simple rule: <strong style={{ color: TEXT_PRIMARY }}>{ruleAdvice}</strong> — {missText},{" "}
           {isOverLimit ? "over" : "within"} its {prompt.threshold_pct.toFixed(1)}% limit.
-          {isAlarm && " (Consultant alone checks on its own monthly schedule, not on alarms.)"}
+          {isAlarm && ` (${LIVE_LABELS.alone} checks on its own monthly schedule, not on alarms.)`}
         </li>
         {model && (
           <li>

@@ -25,7 +25,6 @@ export const useLiveDemo = () => {
   const [threshold, setThreshold] = useState(null);
   const [seed, setSeed] = useState(DEFAULT_SEED);
   const [metric, setMetric] = useState(DEFAULT_METRIC);
-  const [forecastMode, setForecastMode] = useState("fixed");
   const [speed, setSpeed] = useState(DEFAULT_SPEED);
   const [isAutopilot, setIsAutopilot] = useState(false);
   const [status, setStatus] = useState(STATUS.IDLE);
@@ -43,7 +42,7 @@ export const useLiveDemo = () => {
     (nextDecisions) => {
       const thisRun = runId.current;
       setStatus(STATUS.LOADING);
-      getReplay({ storeId, decisions: nextDecisions, threshold, seed, metric, forecastMode })
+      getReplay({ storeId, decisions: nextDecisions, threshold, seed, metric })
         .then((result) => {
           if (thisRun !== runId.current) return;
           if (result.error) {
@@ -61,7 +60,7 @@ export const useLiveDemo = () => {
           setStatus(STATUS.IDLE);
         });
     },
-    [storeId, threshold, seed, metric, forecastMode]
+    [storeId, threshold, seed, metric]
   );
 
   const resetRun = useCallback(() => {
@@ -140,7 +139,6 @@ export const useLiveDemo = () => {
     threshold, setThreshold: withReset(setThreshold),
     seed, setSeed: withReset(setSeed),
     metric, setMetric: withReset(setMetric),
-    forecastMode, setForecastMode: withReset(setForecastMode),
     speed, setSpeed,
     isAutopilot,
     status, data, rows, pending, revealed, phase, decisions, error,

@@ -114,17 +114,9 @@ than 50% away from the published forecast.
 
 The LLM connection (`backend/agentic/llm.py`) supports two gateways, chosen with `LLM_GATEWAY`:
 
-- **`ai-gateway` (default):** MongoDB's AI gateway, using the Anthropic Messages API at
-  `https://ai-gateway.corp.mongodb.com/anthropic/v1/messages`. In `backend/.env`, set `LLM_MODEL`
-  (for example `claude-haiku-5-5`) and `AI_GATEWAY_API_KEY`. The key is sent in the `x-api-key`
-  header. The gateway needs the corporate network, so connect to the VPN when running locally.
-- **`grove`:** the Grove gateway, following the Agent Engine manual setup. In Grove, create a
-  **New Request** of type **Research** or **AI Agent** (Code Generation keys don't work), then copy a
-  **Legacy** key; Gateway keys aren't supported yet. Set `LLM_GATEWAY=grove`, `LLM_PROVIDER`
-  (`openai` or `anthropic`, matching the model), `LLM_MODEL`, and `GROVE_API_KEY`. A deployed backend
-  must be allowed to reach `grove-gateway-prod.azure-api.net` on port 443.
-
-See `backend/.env.example`, and start the backend with the `agentic` group (step 2 below). Without these
+Copy `backend/.env.example` to `backend/.env` and fill in the URL and credential values for the
+selected gateway. Gateway URLs are not stored in source code; the same variables can be supplied by
+the runtime environment. Start the backend with the `agentic` group (step 2 below). Without these
 settings, the button shows which settings are missing. To check the connection, run from `backend/`
 (prints the model's reply, never the key):
 

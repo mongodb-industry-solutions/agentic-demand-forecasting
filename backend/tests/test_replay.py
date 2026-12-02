@@ -382,13 +382,22 @@ def test_ai_suggestion_endpoint_needs_llm_settings_and_reviews_the_pending_decis
     monkeypatch.setattr(replay, "read_results", lambda _: {1: {"event_date": str(event["CompetitionOpenDate"].date())}})
     monkeypatch.setattr(replay, "weekly_actuals", lambda: series)
     params = {"store_id": 1, "decisions": "", "threshold": None, "jitter_seed": 0, "metric": "mape", "forecast_mode": "fixed"}
-    for name in ("LLM_GATEWAY", "LLM_PROVIDER", "LLM_MODEL", "AI_GATEWAY_API_KEY", "GROVE_API_KEY"):
+    for name in (
+        "LLM_GATEWAY",
+        "LLM_PROVIDER",
+        "LLM_MODEL",
+        "AI_GATEWAY_API_KEY",
+        "AI_GATEWAY_ANTHROPIC_BASE_URL",
+        "GROVE_API_KEY",
+        "GROVE_OPENAI_BASE_URL",
+        "GROVE_ANTHROPIC_BASE_URL",
+    ):
         monkeypatch.delenv(name, raising=False)
 
     with pytest.raises(HTTPException) as missing:
         replay.get_ai_suggestion(**params)
     assert missing.value.status_code == 503
-    assert "LLM_MODEL and AI_GATEWAY_API_KEY" in missing.value.detail
+    assert "LLM_MODEL, AI_GATEWAY_API_KEY, and AI_GATEWAY_ANTHROPIC_BASE_URL" in missing.value.detail
 
     monkeypatch.setenv("LLM_MODEL", "test-model")
     answer = {"recommendation": "adjust", "confidence": "high", "rationale": "Sales keep falling.", "factors": []}
@@ -417,7 +426,6 @@ def test_ai_gateway_requests_match_the_gateway_api(monkeypatch):
 
     for client in (model._client, model._async_client):
         request = client._build_request(options)
-        assert str(request.url) == "https://ai-gateway.corp.mongodb.com/anthropic/v1/messages"
         assert request.headers["x-api-key"] == "test-key"
         assert request.headers["anthropic-version"] == "2023-06-01"
         assert "authorization" not in request.headers

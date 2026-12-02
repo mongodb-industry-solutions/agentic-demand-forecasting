@@ -22,14 +22,16 @@ export default function DemoTabs() {
   }
 
   return (
-    <div className="w-full max-w-5xl px-8">
+    <div className="w-full px-8">
       <Tabs aria-label="Demo views" selected={selected} setSelected={setSelected}>
         <Tab name="Live demo">
           <LiveDemo />
         </Tab>
         <Tab name="Static results">
-          <ForecastDashboard />
-          <ConsultantSweep />
+          <div className="flex flex-col items-center">
+            <ForecastDashboard />
+            <ConsultantSweep />
+          </div>
         </Tab>
       </Tabs>
     </div>

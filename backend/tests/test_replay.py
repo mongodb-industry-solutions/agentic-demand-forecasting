@@ -4,6 +4,7 @@ Run (from backend/): uv run --group analysis --group agentic --with pytest pytes
 """
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from analysis.replay import LINES, run_replay
@@ -188,6 +189,40 @@ def test_adaptive_prompt_explains_forecast_without_using_target_week_sales():
 def test_bad_action_rejected():
     with pytest.raises(ValueError):
         run(decide=always("maybe"))
+    with pytest.raises(ValueError):
+        run(decide=always({"action": "custom", "forecast": -5}))
+
+
+def test_set_forecast_is_published_until_the_next_change_and_does_not_re_alert_while_the_gap_narrows(monkeypatch):
+    monkeypatch.setattr("analysis.replay.fit_ses", lambda _sales: {"level": 100.0, "alpha": 0.5})
+    series = make_series()
+    series.loc[WINDOW_START + 12:, "Sales"] = [60] * 41  # agent: 80, 70, 65, ... toward 60
+    alerts = []
+
+    def decide(week, prompt):
+        if prompt["reason"] == "agent_gap":
+            alerts.append(week)
+        return {"action": "custom", "forecast": 50.0} if prompt["reason"] == "agent_flag" else "hold"
+
+    rows = run(series, decide=decide, threshold=10, jitter_days=0)["rows"]
+
+    decision = rows[13]["assisted_decision"]
+    assert (decision["action"], decision["published"]) == ("custom", 50.0)
+    assert all(row["assisted"] == 50.0 for row in rows[13:])
+    assert alerts == []  # the agent's gap to 50 shrinks from 60% toward 20%, so it never widens
+
+
+def test_decisions_query_accepts_a_set_forecast():
+    from fastapi import HTTPException
+
+    from api.replay import parse_decisions
+
+    assert parse_decisions("16:a,20:h,24:c45000") == {
+        16: "adjust", 20: "hold", 24: {"action": "custom", "forecast": 45000.0},
+    }
+    for bad in ("24:c0", "24:c-5", "24:c", "24:c1.5"):
+        with pytest.raises(HTTPException):
+            parse_decisions(bad)
 
 
 def test_feedback_graph_reduces_alpha_on_noisy_sales_and_only_keeps_recent_errors():
@@ -228,3 +263,169 @@ def test_replay_endpoint_returns_feedback_metadata_and_accepts_prior_decisions(m
     assert result["config"]["forecast_mode"] == "adaptive"
     assert any(row["agent_model"]["scored_weeks"] > 1 for row in result["rows"])
     json.dumps(result, allow_nan=False)
+
+
+def scripted_model(turns, suggestion):
+    """A chat model that replays scripted agent turns, then returns a fixed structured suggestion."""
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.runnables import RunnableLambda
+
+    class ScriptedChatModel(GenericFakeChatModel):
+        answer: dict
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        def with_structured_output(self, schema, **kwargs):
+            return RunnableLambda(lambda _messages: schema(**self.answer))
+
+    return ScriptedChatModel(messages=iter(turns), answer=suggestion)
+
+
+def tool_call(name, args, number=0):
+    from langchain_core.messages import AIMessage
+
+    return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": f"call-{name}-{number}"}])
+
+
+def test_advisor_tools_end_sales_before_the_decision_week_and_only_plans_look_ahead():
+    from agentic.advisor import MAX_LOOKAHEAD_WEEKS, make_advisor_tools
+
+    series = make_series().assign(PromoDays=5, StateHolidayDays=0, SchoolHolidayDays=1)
+    pending = run(series, decide=lambda _w, _p: None)["pending"]
+    tools = {t.name: t for t in make_advisor_tools(series, pending)}
+
+    history = tools["get_sales_history"].invoke({"weeks": 100})["weeks"]
+    previous_week = (pd.Timestamp(pending["week_start"]) - pd.Timedelta(days=7)).date().isoformat()
+    assert history[-1]["week_start"] == previous_week
+    assert all(week["week_start"] < pending["week_start"] for week in history)
+
+    promotions = tools["get_promotions"].invoke({"weeks_back": 2, "weeks_ahead": 10})
+    assert promotions["upcoming_weeks"][0] == {"week_start": pending["week_start"], "promotion_days": 5}
+    assert len(promotions["upcoming_weeks"]) == MAX_LOOKAHEAD_WEEKS
+
+    without_calendar = {t.name: t for t in make_advisor_tools(make_series(), pending)}
+    assert without_calendar["get_holidays"].invoke({})["available"] is False
+
+
+def test_advisor_answers_after_the_tool_round_limit_even_if_the_model_keeps_calling_tools():
+    from agentic.advisor import MAX_FACTORS, MAX_TOOL_ROUNDS, run_advisor
+
+    series = make_series()
+    pending = run(series, decide=lambda _w, _p: None)["pending"]
+    answer = {"recommendation": "hold", "confidence": "medium", "rationale": "Short week.", "factors": list("abcdef")}
+    # More tool calls than allowed: without the limit the script runs out and the model raises
+    turns = [tool_call("get_sales_history", {"weeks": 4}, number) for number in range(MAX_TOOL_ROUNDS + 3)]
+
+    result = run_advisor(scripted_model(turns, answer), series, pending)
+
+    assert result["recommendation"] == "hold"
+    assert result["tools_used"] == ["get_sales_history"]
+    assert len(result["factors"]) == MAX_FACTORS
+
+
+def test_compare_alphas_uses_the_agents_model_and_only_weeks_before_the_decision():
+    from agentic.advisor import MAX_SCORED_WEEKS, make_advisor_tools
+    from analysis.replay import forecast_model_context
+
+    def compare(series, pending):
+        context = forecast_model_context(series, make_event(series))
+        tools = {t.name: t for t in make_advisor_tools(series, pending, context)}
+        return tools["compare_alphas"].invoke({})
+
+    series = make_series()
+    pending = run(series, decide=lambda week, p: None if week >= 16 else p["rule_advice"])["pending"]
+    result = compare(series, pending)
+
+    usual = next(c for c in result["candidates"] if c["alpha"] == result["store_usual_alpha"])
+    assert usual["next_week_forecast"] == round(pending["agent_forecast"])
+    assert result["weeks_scored"] == min(pending["week_index"] - 13, MAX_SCORED_WEEKS)  # event week 12
+    assert len({c["next_week_forecast"] for c in result["candidates"]}) > 1
+
+    altered = series.copy()
+    altered.loc[WINDOW_START + pending["week_index"]:, "Sales"] *= 3
+    assert compare(altered, pending) == result
+
+
+def test_advisor_amount_defaults_to_the_agents_forecast_and_rejects_implausible_amounts():
+    from langchain_core.messages import AIMessage
+
+    from agentic.advisor import AdvisorAnswerError, run_advisor
+
+    series = make_series()
+    pending = run(series, decide=lambda _w, _p: None)["pending"]
+    published = pending["published"]
+
+    def ask(**answer):
+        answer = {"confidence": "medium", "rationale": "Reason.", **answer}
+        return run_advisor(scripted_model([AIMessage(content="Done.")], answer), series, pending)
+
+    held = ask(recommendation="hold", forecast=1.0, alpha=0.5)
+    assert (held["forecast"], held["alpha"]) == (round(published), None)
+    assert ask(recommendation="adjust")["forecast"] == round(pending["agent_forecast"])
+    custom = ask(recommendation="adjust", forecast=0.9 * published, alpha=0.6)
+    assert (custom["forecast"], custom["alpha"]) == (round(0.9 * published), 0.6)
+    assert ask(recommendation="adjust", forecast=0.9 * published, alpha=3.0)["alpha"] is None
+    with pytest.raises(AdvisorAnswerError):
+        ask(recommendation="adjust", forecast=3 * published)
+
+
+def test_ai_suggestion_endpoint_needs_llm_settings_and_reviews_the_pending_decision(monkeypatch):
+    from fastapi import HTTPException
+    from langchain_core.messages import AIMessage
+
+    from agentic import llm
+    from api import replay
+
+    series = make_series().assign(Store=1)
+    event = make_event(series)
+    monkeypatch.setattr(replay, "read_results", lambda _: {1: {"event_date": str(event["CompetitionOpenDate"].date())}})
+    monkeypatch.setattr(replay, "weekly_actuals", lambda: series)
+    params = {"store_id": 1, "decisions": "", "threshold": None, "jitter_seed": 0, "metric": "mape", "forecast_mode": "fixed"}
+    for name in (
+        "LLM_GATEWAY",
+        "LLM_PROVIDER",
+        "LLM_MODEL",
+        "AI_GATEWAY_API_KEY",
+        "AI_GATEWAY_ANTHROPIC_BASE_URL",
+        "GROVE_API_KEY",
+        "GROVE_OPENAI_BASE_URL",
+        "GROVE_ANTHROPIC_BASE_URL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    with pytest.raises(HTTPException) as missing:
+        replay.get_ai_suggestion(**params)
+    assert missing.value.status_code == 503
+    assert "LLM_MODEL, AI_GATEWAY_API_KEY, and AI_GATEWAY_ANTHROPIC_BASE_URL" in missing.value.detail
+
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    answer = {"recommendation": "adjust", "confidence": "high", "rationale": "Sales keep falling.", "factors": []}
+    turns = [tool_call("get_rules_agent_assessment", {}), AIMessage(content="Reviewed.")]
+    monkeypatch.setattr(llm, "build_chat_model", lambda: scripted_model(turns, answer))
+
+    result = replay.get_ai_suggestion(**params)
+
+    pending = replay.get_replay(**params)["pending"]
+    assert result["week_index"] == pending["week_index"]
+    assert (result["recommendation"], result["model"]) == ("adjust", "test-model")
+    assert result["forecast"] == round(pending["agent_forecast"])
+    assert result["tools_used"] == ["get_rules_agent_assessment"]
+
+
+def test_ai_gateway_requests_match_the_gateway_api(monkeypatch):
+    from anthropic._models import FinalRequestOptions
+
+    from agentic.llm import build_chat_model
+
+    monkeypatch.delenv("LLM_GATEWAY", raising=False)
+    monkeypatch.setenv("LLM_MODEL", "claude-haiku-5-5")
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", "test-key")
+    model = build_chat_model()
+    options = FinalRequestOptions.construct(method="post", url="/v1/messages", json_data={})
+
+    for client in (model._client, model._async_client):
+        request = client._build_request(options)
+        assert request.headers["x-api-key"] == "test-key"
+        assert request.headers["anthropic-version"] == "2023-06-01"
+        assert "authorization" not in request.headers

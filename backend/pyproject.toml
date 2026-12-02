@@ -27,6 +27,8 @@ analysis = [
     "pandas>=3.0.6",
 ]
 agentic = [
+    "langchain-anthropic>=1.7.12",
+    "langchain-openai>=1.8.5",
     "langgraph>=0.6.0",
     "langgraph-checkpoint-mongodb>=0.2.0",
     "langgraph-store-mongodb>=0.4.0",

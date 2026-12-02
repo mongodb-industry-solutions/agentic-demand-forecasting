@@ -4,6 +4,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -49,6 +50,44 @@ const makeEndLabel = (text, lastIndex) =>
     ) : null;
   };
 
+const makeTopLineLabel = (text, color, offsetY = 8) =>
+  function TopLineLabel({ viewBox }) {
+    if (!viewBox) return null;
+    return (
+      <text
+        x={viewBox.x}
+        y={Math.max(12, viewBox.y - offsetY)}
+        textAnchor="middle"
+        fill={color}
+        fontSize={11}
+        fontWeight={600}
+      >
+        {text}
+      </text>
+    );
+  };
+
+const makeCalloutLabel = (text, color, position) =>
+  function CalloutLabel({ viewBox }) {
+    if (!viewBox) return null;
+    const dy = position === "bottom" ? 16 : -10;
+    return (
+      <text
+        x={viewBox.x}
+        y={viewBox.y + dy}
+        textAnchor="middle"
+        fill={color}
+        fontSize={11}
+        fontWeight={600}
+        stroke={SURFACE_COLOR}
+        strokeWidth={3.5}
+        style={{ paintOrder: "stroke" }}
+      >
+        {text}
+      </text>
+    );
+  };
+
 /**
  * Weekly actual sales against the baseline and agentic forecasts, with the event marked.
  * @param series rows `{ week_start, actual, baseline, agentic }`, sorted by week; forecasts null before the eval window
@@ -57,17 +96,39 @@ const makeEndLabel = (text, lastIndex) =>
  * @param endLabels draw each line's name at its last point; turn off when lines end close together (the legend names them)
  * @param hiddenSeries optional set of series keys to hide from the plot and tooltip
  * @param onToggleSeries optional callback to enable toggles in the legend
+ * @param secondaryKeys optional set/array of reference series keys to group separately in the legend
+ * @param height chart container height in px; defaults to CHART_HEIGHT
+ * @param markers optional vertical lines, each `{ x, color, dash?, chartLabel? }` where x is a week_start
+ * @param callouts optional text labels at a point, each `{ x, y, text, color, position }` (position "top" | "bottom")
  */
-export default function ForecastChart({ series, eventDate, seriesDefs = SERIES, endLabels = true, hiddenSeries, onToggleSeries }) {
+export default function ForecastChart({
+  series,
+  eventDate,
+  seriesDefs = SERIES,
+  endLabels = true,
+  hiddenSeries,
+  onToggleSeries,
+  secondaryKeys,
+  height = CHART_HEIGHT,
+  markers = [],
+  callouts = [],
+}) {
   const eventWeek = getEventWeek(series, eventDate);
   const visibleSeries = hiddenSeries ? seriesDefs.filter((s) => !hiddenSeries.has(s.key)) : seriesDefs;
+  const hasLabeledMarker = markers.some((marker) => Boolean(marker.chartLabel));
+  const topMargin = eventWeek && hasLabeledMarker ? 38 : 24;
 
   return (
     <div className="flex flex-col gap-2">
-      <ChartLegend seriesDefs={seriesDefs} hiddenSeries={hiddenSeries} onToggleSeries={onToggleSeries} />
-      <div style={{ height: CHART_HEIGHT }}>
+      <ChartLegend
+        seriesDefs={seriesDefs}
+        hiddenSeries={hiddenSeries}
+        onToggleSeries={onToggleSeries}
+        secondaryKeys={secondaryKeys}
+      />
+      <div style={{ height }}>
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={series} margin={{ top: 24, right: endLabels ? END_LABEL_MARGIN : 16, bottom: 0, left: 0 }}>
+          <LineChart data={series} margin={{ top: topMargin, right: endLabels ? END_LABEL_MARGIN : 24, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke={GRID_COLOR} strokeWidth={1} />
             <XAxis
               dataKey="week_start"
@@ -86,12 +147,22 @@ export default function ForecastChart({ series, eventDate, seriesDefs = SERIES, 
               width={64}
             />
             <Tooltip content={<ChartTooltip seriesDefs={visibleSeries} />} cursor={CURSOR} isAnimationActive={false} />
+            {markers.map((marker) => (
+              <ReferenceLine
+                key={`${marker.x}-${marker.color}`}
+                x={marker.x}
+                stroke={marker.color}
+                strokeWidth={1}
+                strokeDasharray={marker.dash}
+                label={marker.chartLabel ? makeTopLineLabel(marker.chartLabel, marker.color, 6) : undefined}
+              />
+            ))}
             {eventWeek && (
               <ReferenceLine
                 x={eventWeek}
                 stroke={TEXT_SECONDARY}
                 strokeWidth={1}
-                label={{ value: EVENT_LABEL, position: "top", fill: TEXT_SECONDARY, fontSize: 12 }}
+                label={makeTopLineLabel(EVENT_LABEL, TEXT_SECONDARY, hasLabeledMarker ? 22 : 8)}
               />
             )}
             {visibleSeries.map((s) => (
@@ -110,6 +181,15 @@ export default function ForecastChart({ series, eventDate, seriesDefs = SERIES, 
                 connectNulls={false}
                 isAnimationActive={false}
                 label={endLabels ? makeEndLabel(s.label, getLastValueIndex(series, s.key)) : undefined}
+              />
+            ))}
+            {callouts.map((callout) => (
+              <ReferenceDot
+                key={`${callout.x}-${callout.text}`}
+                x={callout.x}
+                y={callout.y}
+                r={0}
+                label={makeCalloutLabel(callout.text, callout.color, callout.position)}
               />
             ))}
           </LineChart>

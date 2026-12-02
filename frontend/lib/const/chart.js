@@ -32,9 +32,15 @@ export const LIVE_SERIES = [
   { ...SERIES[2], key: "agent" }, // the replay calls this line "agent"; the static results call it "agentic"
   { key: "fixed", label: "Fixed-alpha forecast", color: palette.yellow.dark2, dash: "5 3" },
   { key: "alone", label: "Consultant alone", color: palette.purple.dark2, curve: "stepAfter", dash: "6 4" },
-  { key: "assisted", label: "Consultant + agent", color: palette.purple.base, curve: "stepAfter", width: 3 },
+  { key: "assisted", label: "Consultant + AI agent (You)", color: palette.purple.base, curve: "stepAfter", width: 3 },
 ];
 export const SWEEP_BAND_COLOR = palette.purple.light2;
+
+/** Vertical markers on the live chart: scheduled reviews stay faint, agent alarms stand out. Only the first alarm is labeled. */
+export const LIVE_MARKERS = {
+  review: { label: "Scheduled review", color: palette.gray.base, dash: "3 3" },
+  alarm: { label: "Agent alarm", color: palette.red.base, chartLabel: "First agent alarm" },
+};
 
 export const SERIES_BY_KEY = Object.fromEntries(SERIES.map((series) => [series.key, series]));
 
@@ -46,5 +52,6 @@ export const SURFACE_COLOR = palette.white;
 export const LINE_WIDTH = 2;
 export const MARKER_RADIUS = 4;
 export const CHART_HEIGHT = 420; // includes the x-axis band
+export const LIVE_CHART_HEIGHT = 245; // compact height so chart and decision controls fit together above the fold
 export const END_LABEL_MARGIN = 80; // right margin so end labels are not clipped
 export const EVENT_LABEL = "Competitor opens";

@@ -51,6 +51,10 @@ Follow these steps to set up the backend project locally. For detailed instructi
     make uv_sync
     ````
 6. Verify that the `.venv` folder has been generated within the `/backend` directory.
+7. Copy `.env.example` to `.env` and provide the required environment settings. AI gateway base
+   URLs are read from `AI_GATEWAY_ANTHROPIC_BASE_URL`, `GROVE_OPENAI_BASE_URL`, or
+   `GROVE_ANTHROPIC_BASE_URL`, according to the selected provider; they are not stored in source.
+   See the [parent README](../README.md) for the complete gateway configuration.
 
 ## Running the Application
 

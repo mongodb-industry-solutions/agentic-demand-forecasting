@@ -81,6 +81,7 @@ export const buildLiveRows = (weekStarts, rows, revealed, pending, showNext = tr
         agent: pending.agent_forecast,
         fixed: pending.fixed_forecast,
         alone: pending.alone_forecast,
+        assisted: pending.published,
       };
     }
     return { week_start: week };

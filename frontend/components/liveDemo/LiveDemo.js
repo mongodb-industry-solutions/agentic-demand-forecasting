@@ -60,7 +60,6 @@ export default function LiveDemo() {
     threshold: demo.threshold,
     seed: demo.seed,
     metric: demo.metric,
-    forecastMode: demo.forecastMode,
     pending,
   });
 
@@ -156,7 +155,7 @@ export default function LiveDemo() {
                     {marker.label}
                   </span>
                 ))}
-                <span>Dots on consultant lines: filled = adjusted, hollow = held</span>
+                <span>Dots on the purple lines: filled = adjusted, hollow = held</span>
               </div>
             </div>
           ) : (
@@ -188,7 +187,7 @@ export default function LiveDemo() {
 
           {summary && (
             <div ref={summaryRef} className="scroll-mt-4">
-              <RunSummary summary={summary} forecastMode={config?.forecast_mode} />
+              <RunSummary summary={summary} />
             </div>
           )}
         </div>

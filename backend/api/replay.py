@@ -9,11 +9,12 @@ forecasts for the upcoming week, but not its actual sales. Needs the `analysis` 
 import logging
 import os
 import re
+from functools import partial
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
-from api.data_source import read_results, weekly_actuals
+from api.data_source import mongo_database, read_news, read_results, read_weather, weekly_actuals
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/replay", tags=["replay"])
@@ -118,7 +119,7 @@ def get_ai_suggestion(
 ):
     """The LLM advisor's second opinion on the pending decision: Adjust or Hold, the amount, and its reasons."""
     try:
-        from agentic.advisor import AdvisorAnswerError, run_advisor
+        from agentic.advisor import AdvisorAnswerError, build_advisor_checkpointer, run_advisor
         from agentic.llm import LLMNotConfiguredError, build_chat_model
         from analysis.replay import forecast_model_context
     except ImportError as exc:
@@ -134,8 +135,16 @@ def get_ai_suggestion(
         raise HTTPException(409, "There is no pending decision to review.")
     # The model's starting level and event week stay server-side; the browser never receives them
     context = forecast_model_context(store_weekly[["WeekStart", "Sales", "OpenDays"]], event)
+    # With DATA_SOURCE=mongo, each run's steps are saved to the advisor checkpoint collections
+    database = mongo_database()
+    checkpointer = build_advisor_checkpointer(database.client, database.name) if database is not None else None
+    run_info = {"store_id": store_id, "model": os.environ["LLM_MODEL"], "forecast_mode": forecast_mode, "decisions": decisions}
     try:
-        suggestion = run_advisor(model, store_weekly, pending, context)
+        suggestion = run_advisor(
+            model, store_weekly, pending, context,
+            read_news=partial(read_news, store_id), read_weather=partial(read_weather, store_id),
+            checkpointer=checkpointer, run_info=run_info,
+        )
     except AdvisorAnswerError as exc:
         logger.warning("Unusable AI suggestion for store %s, week %s: %s", store_id, pending["week_index"], exc)
         raise HTTPException(502, "The AI agent's answer was not usable. Try again.") from exc

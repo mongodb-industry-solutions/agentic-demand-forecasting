@@ -35,7 +35,7 @@ from analysis.consultant import (
     review_offsets,
 )
 
-PRE_WEEKS = 12
+PRE_WEEKS = 8  # warm-up before the opening month: two monthly reviews, then the agent's first alarm
 POST_WEEKS = 28
 LINES = ("baseline", "fixed", "agent", "alone", "assisted")
 ACTIONS = ("adjust", "hold", "custom")

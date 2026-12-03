@@ -10,7 +10,8 @@ import pytest
 from analysis.replay import LINES, run_replay
 from tests.test_consultant import make_event, make_series
 
-WINDOW_START = 17  # series index where the window begins: 29 pre-event weeks - 12
+TEST_PRE_WEEKS = 12  # these checks use their own warm-up length, independent of the demo's PRE_WEEKS
+WINDOW_START = 29 - TEST_PRE_WEEKS  # series index where the window begins: 29 pre-event weeks
 
 
 def follow_rule(_week, prompt):
@@ -23,13 +24,14 @@ def always(action):
 
 def run(series=None, decide=follow_rule, **kwargs):
     series = make_series() if series is None else series
-    return run_replay(series, make_event(series), decide, **kwargs)
+    return run_replay(series, make_event(series), decide, **{"pre_weeks": TEST_PRE_WEEKS, **kwargs})
 
 
 def drive_like_a_client(policy, series=None, **kwargs):
     """What the browser does: add one decision at a time and re-ask until nothing is pending."""
     series = make_series() if series is None else series
     event, decisions = make_event(series), {}
+    kwargs = {"pre_weeks": TEST_PRE_WEEKS, **kwargs}
     while True:
         result = run_replay(series, event, lambda week, _p: decisions.get(week), **kwargs)
         if result["pending"] is None:
@@ -308,6 +310,50 @@ def test_advisor_tools_end_sales_before_the_decision_week_and_only_plans_look_ah
     assert without_calendar["get_holidays"].invoke({})["available"] is False
 
 
+def test_news_and_weather_tools_only_see_what_was_published_before_the_decision_week(monkeypatch):
+    from functools import partial
+
+    from agentic.advisor import make_advisor_tools
+    from api import data_source
+
+    monkeypatch.delenv("DATA_SOURCE", raising=False)  # the checked-in synthetic files
+
+    def tools_for(week_start, week_index):
+        pending = {"week_start": week_start, "week_index": week_index}
+        readers = {"read_news": partial(data_source.read_news, 882), "read_weather": partial(data_source.read_weather, 882)}
+        return {t.name: t for t in make_advisor_tools(make_series(), pending, **readers)}
+
+    # Store 882's demo starts Feb 4, 2013; its competitor opened during demo week 9 (Apr 1-7)
+    week_10 = tools_for("2013-04-08", 9)
+    assert set(week_10["get_news"].args) == {"days_back", "category"}  # the cutoff isn't the model's to choose
+    news = week_10["get_news"].invoke({"days_back": 500})["items"]
+    assert [(item["week"], item["category"]) for item in news] == [
+        ("week 9", "competitor"), ("week 4", "local_business"), ("week 1", "local_event"),
+    ]
+    weather = week_10["get_weather"].invoke({"weeks_back": 2})["weeks"]
+    assert [(week["week"], week["week_start"]) for week in weather] == [("week 9", "2013-04-01"), ("week 8", "2013-03-25")]
+
+    week_9 = tools_for("2013-04-01", 8)
+    assert week_9["get_news"].invoke({"category": "competitor"})["count"] == 0
+    assert week_9["get_weather"].invoke({"weeks_back": 1})["weeks"][0]["week_start"] == "2013-03-25"
+
+
+def test_mongo_news_query_carries_the_cutoff(monkeypatch):
+    from datetime import datetime
+
+    from api import data_source
+
+    queries = []
+    monkeypatch.setenv("DATA_SOURCE", "mongo")
+    monkeypatch.setattr(data_source, "_find", lambda collection, query, sort, limit: queries.append(query) or [])
+
+    data_source.read_news(882, datetime(2013, 4, 8), days_back=28, category="competitor")
+
+    assert queries == [
+        {"store_id": 882, "published_at": {"$gte": datetime(2013, 3, 11), "$lt": datetime(2013, 4, 8)}, "category": "competitor"}
+    ]
+
+
 def test_advisor_answers_after_the_tool_round_limit_even_if_the_model_keeps_calling_tools():
     from agentic.advisor import MAX_FACTORS, MAX_TOOL_ROUNDS, run_advisor
 
@@ -324,12 +370,85 @@ def test_advisor_answers_after_the_tool_round_limit_even_if_the_model_keeps_call
     assert len(result["factors"]) == MAX_FACTORS
 
 
+def test_advisor_run_is_saved_step_by_step_under_its_own_thread():
+    from langchain_core.messages import AIMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from agentic.advisor import SYSTEM_PROMPT, run_advisor
+
+    series = make_series()
+    pending = run(series, decide=lambda _w, _p: None)["pending"]
+    answer = {"recommendation": "hold", "confidence": "medium", "rationale": "Steady.", "factors": []}
+    turns = [tool_call("get_sales_history", {"weeks": 4}), AIMessage(content="Sales look steady.")]
+    saver = InMemorySaver()
+
+    result = run_advisor(scripted_model(turns, answer), series, pending, checkpointer=saver, run_info={"store_id": 882})
+
+    thread_id = result["checkpoint_thread_id"]
+    assert thread_id.startswith(f"advisor-882-week{pending['week_index'] + 1}-")
+    saved = saver.get_tuple({"configurable": {"thread_id": thread_id}})
+    messages = saved.checkpoint["channel_values"]["messages"]
+    assert [type(m).__name__ for m in messages] == ["SystemMessage", "HumanMessage", "AIMessage", "ToolMessage", "AIMessage"]
+    assert messages[0].content == SYSTEM_PROMPT
+    assert messages[3].name == "get_sales_history"
+    assert saved.checkpoint["channel_values"]["suggestion"]["recommendation"] == "hold"
+    assert (saved.metadata["store_id"], saved.metadata["decision_week_start"]) == (882, pending["week_start"])
+
+
+def test_a_refused_checkpoint_write_does_not_fail_the_suggestion():
+    from langchain_core.messages import AIMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+    from pymongo.errors import OperationFailure
+
+    from agentic.advisor import BestEffortWrites, run_advisor
+
+    class RefusingSaver(InMemorySaver):  # like MongoDB with a read-only user
+        def put(self, *args):
+            raise OperationFailure("not authorized")
+
+        def put_writes(self, *args):
+            raise OperationFailure("not authorized")
+
+    class ReadOnlySaver(BestEffortWrites, RefusingSaver):
+        pass
+
+    series = make_series()
+    pending = run(series, decide=lambda _w, _p: None)["pending"]
+    answer = {"recommendation": "hold", "confidence": "low", "rationale": "Steady.", "factors": []}
+
+    result = run_advisor(scripted_model([AIMessage(content="Steady.")], answer), series, pending, checkpointer=ReadOnlySaver())
+
+    assert result["recommendation"] == "hold"
+    assert result["checkpoint_thread_id"] is None
+
+
+def test_mongo_weekly_sales_give_the_agent_promotion_and_holiday_days_once_loaded(monkeypatch):
+    from datetime import datetime
+
+    from api import data_source
+
+    week = {"store": 1, "week_start": datetime(2013, 1, 7), "sales": 100.0, "open_days": 6}
+    monkeypatch.setenv("DATA_SOURCE", "mongo")
+    try:
+        monkeypatch.setattr(data_source, "_find", lambda *_args: [week])
+        data_source.weekly_actuals.cache_clear()
+        assert "PromoDays" not in data_source.weekly_actuals().columns  # loaded before the fields existed
+
+        calendar = {"promo_days": 5, "state_holiday_days": 0, "school_holiday_days": 2}
+        monkeypatch.setattr(data_source, "_find", lambda *_args: [{**week, **calendar}])
+        data_source.weekly_actuals.cache_clear()
+        row = data_source.weekly_actuals().iloc[0]
+        assert (row.PromoDays, row.StateHolidayDays, row.SchoolHolidayDays) == (5, 0, 2)
+    finally:
+        data_source.weekly_actuals.cache_clear()
+
+
 def test_compare_alphas_uses_the_agents_model_and_only_weeks_before_the_decision():
     from agentic.advisor import MAX_SCORED_WEEKS, make_advisor_tools
     from analysis.replay import forecast_model_context
 
     def compare(series, pending):
-        context = forecast_model_context(series, make_event(series))
+        context = forecast_model_context(series, make_event(series), pre_weeks=TEST_PRE_WEEKS)
         tools = {t.name: t for t in make_advisor_tools(series, pending, context)}
         return tools["compare_alphas"].invoke({})
 

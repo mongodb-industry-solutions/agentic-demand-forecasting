@@ -1,17 +1,25 @@
 # Agentic Demand Forecasting
 
-A proof-of-concept that tests whether an agentic **sensing → forecasting** pipeline handles a real demand shift better than a static forecasting baseline.
+An interactive reference application that shows how agentic forecasting can detect meaningful demand
+changes, update model recommendations, and support a planner's final decision.
 
-> **Status:** working demo. Store selection, baseline, agentic pipeline, simulated consultant, dashboard and the live demo (you play the consultant, with the agent's input) are built. Backend tests cover the consultant and replay logic. The LLM explanation layer, frontend tests and a deployed data setup are not.
+## What it demonstrates
 
-## Goal
+The solution separates the forecast model from the human-owned planning process:
 
-Show that a pipeline that notices a demand shift and adjusts its forecast beats a static baseline that never finds out about it. The measure is forecast error on the weeks after the shift:
+- **Model recommendation:** the system's current forecast, based on historical data and newly
+  observed demand.
+- **Published forecast:** the official number approved by the planner.
+
+It compares a static model, an adaptive agentic model, and manual versus agent-assisted human
+publishing. Forecast quality is measured after a real demand shift:
 
 - **RMSE:** typical error in sales units.
 - **MAPE:** typical error as a percent of actual sales.
 
-Each is reported over all scored weeks and over **normal weeks** only (the store's usual number of open days), so holiday and short weeks don't hide the comparison.
+Both metrics are reported over all scored weeks and over **normal weeks** only, where normal weeks
+match the store's usual number of open days. This keeps holiday and short-week effects from obscuring
+the comparison.
 
 ## Data Source
 
@@ -19,30 +27,40 @@ Each is reported over all scored weeks and over **normal weeks** only (the store
 
 ## How it works
 
-- **Baseline:** simple exponential smoothing fit on the weeks before the event, held flat afterwards. It never learns about the event.
+- **Baseline:** simple exponential smoothing fitted on the weeks before the event and held constant
+  afterwards.
 - **Agentic pipeline:** a [LangGraph](https://langchain-ai.github.io/langgraph/) workflow per store, checkpointed to MongoDB: `sense → (event flagged? forecast : end)`.
   - **sense** looks up the store's competitor opening in `store.csv` (a metadata lookup, not detection from the sales series).
-  - **forecast** uses the same model but updates it with each new week (expanding window, one step ahead, never using the week being scored).
+  - **forecast** uses the same model but updates it with each new week (expanding window, one step ahead).
   - Nodes call their tools directly. No LLM decides routing or tool use.
-- **Simulated consultant:** the same smoothing model, but a person-like rule decides when to update it: a monthly review that adjusts only when the forecast has drifted past a threshold, with timing jitter. Defaults are documented in `backend/analysis/consultant.py`, not tuned. A sweep over thresholds and jitter seeds shows the result does not depend on one lucky setting.
-- **Agent long-term memory:** `langgraph-store-mongodb` gives a cross-run key/value store in the `agent_memory` collection. It is infrastructure only: no agent reads or writes it yet.
+- **Manual published forecast:** a person-like rule reviews on a monthly schedule and publishes an
+  adjustment only when forecast drift exceeds a threshold. Defaults are documented in
+  `backend/analysis/consultant.py`, and a threshold/timing sweep measures sensitivity.
+- **Agent-assisted published forecast:** the planner reviews the adaptive model recommendation and
+  decides whether to adopt it at scheduled reviews or agent-triggered alarms.
+- **Agent memory:** `langgraph-store-mongodb` provides a cross-run key/value store in the
+  `agent_memory` collection.
 - All pipelines write the same JSON format to `backend/data/outputs/` (gitignored). Details and the results table are in [backend/data/README.md](backend/data/README.md).
 - **What the agent adds:** the offline comparison isolates earlier updates using the same smoothing method.
   In the live demo, the agent also re-chooses alpha each week from its recent forecast errors (adaptive mode).
 
-## High Level Architecture
+## Application architecture
 
-- **Backend:** FastAPI (Python, managed with uv), read-only endpoints:
+- **Backend:** FastAPI (Python, managed with uv), with endpoints for results, replay, and advisory AI:
   - `GET /api/forecast/{store_id}`: stored baseline and agentic results merged with the store's weekly actuals.
   - `GET /api/consultant-sweep` and `/api/consultant-sweep/curve`: the consultant's RMSE across thresholds and jitter seeds.
-  - `GET /api/replay`: the live demo. It is stateless: the browser sends the decisions made so far (`decisions=16:a,20:h,24:c45000`, a = adjust, h = hold, c = publish a set forecast such as the AI agent's), and the backend replays from the start and returns only the weeks up to the next undecided prompt, so the browser never sees future weeks.
+  - `GET /api/replay`: the live demo. It is stateless: the browser sends the decisions made so far, and the backend replays from the start and returns only the weeks up to the next undecided prompt, so the browser never sees future weeks.
   - `GET /api/replay/ai-suggestion`: the AI agent's second opinion on the pending decision. With `DATA_SOURCE=mongo` it also saves the run (see "Saved runs" below), the API's only write.
-- **Frontend:** Next.js with LeafyGreen UI and Recharts. The single-screen overview at `/` explains
-  the gap between scheduled forecast updates, how the agent raises alerts, and the technologies used,
-  labeling each capability as in the demo, partly built, or next (content in `frontend/lib/const/landing.js`). The demo at `/demo` has tabs for:
+- **Frontend:** Next.js with LeafyGreen UI and Recharts. The overview at `/` explains the difference
+  between model recommendations and published forecasts, while `/demo` provides:
   - **Forecast dashboard:** store selector, line chart (actual, baseline, agentic, event marker), RMSE/MAPE cards and a table view.
   - **Consultant sweep:** how sensitive the consultant's result is to its settings.
-  - **Live demo:** weeks arrive one at a time, on a full-width page. A plain-language intro groups the lines by approach, and before the run starts a short brief tells the visitor they are the planner and what Hold and Adjust do. Settings (the store, plus the consultant rule's miss limit, review timing and miss measure under Advanced) sit in an always-visible panel on the left. In the middle, the landing page's four-step weekly loop is drawn as a pipeline of icons whose connectors light up as each step runs, and the chart labels key moments directly (the first agent alarm, your forecast changes, Static/Manual Forecasting's adjustments). On the right, the typical weekly miss (RMSE) and a scrollable weekly log record what each step found (newest week first, with Static/Manual Forecasting's reviews), so nothing is overwritten. **Agentic Adaptive Forecasting** forecasts one week ahead and updates weekly after the event flag. **Static/Manual Forecasting** simulates an unassisted consultant who reviews roughly once a month. On **Agentic Adaptive Forecasting with HITL**, you choose Adjust or Hold at scheduled reviews and when an agent alarm suggests reviewing sooner; the decision card says in plain words how sales compared with your forecast and what the agent forecasts, with the simple rule's advice in small print. Baseline and Static Model start hidden; the legend checkboxes show them. The competitor opening stays hidden until the end summary, which the page scrolls to when the run ends (with **Run again** and **See the results** buttons). The window is 8 warm-up weeks before the opening month (two monthly reviews, then the agent's first alarm in week 10) plus 28 scored weeks.
+  - **Live demo:** weeks arrive one at a time through a four-step process: new data, agent check,
+    alarm, and planner decision. The user acts as the planner and chooses **Adjust** or **Hold** at
+    monthly reviews and agent-triggered alarms. The chart distinguishes **Static Model
+    Recommendation**, **Agentic Model Recommendation**, **Manual Published Forecast**, and
+    **Agent-Assisted Published Forecast**. A weekly log and RMSE scoreboard explain the running
+    result, and the competitor-opening event is revealed at the end.
 - **Deterministic:** stored pipeline results exist for the 2 selected stores (**882** and **685**;
   other stores return 404). The live demo recomputes forecasts during replay; the adaptive agent invokes
   its feedback LangGraph once per observed week, without an LLM.
@@ -87,7 +105,7 @@ The agentic script needs `MONGODB_URI` and `DATABASE_NAME` in `backend/.env`. To
 
 Run the backend tests from `backend/`: `uv run --group analysis --group agentic --with pytest pytest tests`.
 
-The Live Demo always runs the agent in adaptive mode, a deterministic LangGraph workflow (the API
+The live demo runs the agent in adaptive mode, a deterministic LangGraph workflow (the API
 still accepts `forecast_mode=fixed`, which keeps the store's fitted alpha, but the demo doesn't offer it):
 `score_candidates -> select_alpha -> forecast`. Each observed week scores the predictions previously
 made by candidate alphas (0.1, 0.3, 0.5, 0.7, 0.9, plus the store's fitted alpha). The agent chooses
@@ -95,7 +113,8 @@ the lowest RMSE over at most four recent observed weeks, keeping the previous al
 uses the chosen alpha to update its own forecast for next week. It starts with fitted alpha while
 candidate predictions are identical. Higher alpha is not automatically better, and improved RMSE
 is not guaranteed. The graph uses LangChain tools, without an LLM, external API, or MongoDB connection.
-Static/Manual Forecasting keeps the Static Model; Agentic Adaptive Forecasting with HITL can adopt the adaptive forecast.
+The Manual Published Forecast uses the Static Model Recommendation; the Agent-Assisted Published
+Forecast can adopt the Agentic Model Recommendation.
 This live workflow is separate from the offline, MongoDB-checkpointed forecasting pipeline.
 
 #### AI Agent suggestion (optional)
@@ -140,17 +159,12 @@ forecasting script's `agentic_checkpoints`. Each run is one thread (for example
 
 With `DATA_SOURCE=files` nothing is saved.
 
-The LLM connection (`backend/agentic/llm.py`) supports two gateways, chosen with `LLM_GATEWAY`:
+The LLM connection (`backend/agentic/llm.py`) supports two gateways, selected with `LLM_GATEWAY`:
 
-- **`ai-gateway` (default):** MongoDB's AI gateway, using the Anthropic Messages API at
-  `https://ai-gateway.corp.mongodb.com/anthropic/v1/messages`. In `backend/.env`, set `LLM_MODEL`
-  (for example `claude-haiku-5-5`) and `AI_GATEWAY_API_KEY`. The key is sent in the `x-api-key`
-  header. The gateway needs the corporate network, so connect to the VPN when running locally.
-- **`grove`:** the Grove gateway, following the Agent Engine manual setup. In Grove, create a
-  **New Request** of type **Research** or **AI Agent** (Code Generation keys don't work), then copy a
-  **Legacy** key; Gateway keys aren't supported yet. Set `LLM_GATEWAY=grove`, `LLM_PROVIDER`
-  (`openai` or `anthropic`, matching the model), `LLM_MODEL`, and `GROVE_API_KEY`. A deployed backend
-  must be allowed to reach `grove-gateway-prod.azure-api.net` on port 443.
+- **`ai-gateway` (default):** set `LLM_MODEL` to the model name and `AI_GATEWAY_API_KEY` to the
+  gateway credential. The application connects to an Anthropic-compatible AI gateway, router or provider.
+- **`grove`:** set `LLM_GATEWAY=grove`, `LLM_PROVIDER` to `openai` or `anthropic`, `LLM_MODEL`,
+  and `GROVE_API_KEY`.
 
 See `backend/.env.example`, and start the backend with the `agentic` group (step 2 below). Without these
 settings, the button shows which settings are missing. To check the connection, run from `backend/`
@@ -184,7 +198,9 @@ npm install
 npm run dev
 ```
 
-The overview page will be available at http://localhost:3000 and the demo at http://localhost:3000/demo (or pass `--port`, e.g. `npx next dev --port 3100`). It calls the backend at `BACKEND_URL` (default `http://localhost:8000`).
+Open the overview at http://localhost:3000 and the interactive demo at
+http://localhost:3000/demo (or pass `--port`, for example `npx next dev --port 3100`). The frontend
+calls the backend at `BACKEND_URL`, which defaults to `http://localhost:8000`.
 
 Don't run `next build` while the dev server is up: it overwrites `.next` and breaks the running server. If the UI misbehaves after a restart, stop the server, delete `frontend/.next` and start again.
 
@@ -199,9 +215,10 @@ make clean   # remove container and image
 
 The Kaggle data and the generated results are not copied into the image (licensing), so the dashboard endpoint will report that the results are missing when run this way. Use the local setup above for the demo.
 
-## Deploy to staging (Kanopy)
+## Deploy to staging
 
-The deployed app never touches the Kaggle files, and its only write is saving AI Agent suggestion runs (see above). The data lives in MongoDB Atlas and is loaded **from your own machine**:
+The staging application reads aggregate demo data from MongoDB Atlas rather than accessing the Kaggle
+files directly. Load that data from a trusted workstation:
 
 ```bash
 cd backend
@@ -232,10 +249,9 @@ uv run --group analysis python -m scripts.load_context             # replaces bo
 
 On staging the backend runs with `DATA_SOURCE=mongo` (locally the default is `files`). Use a **read-only** database user for the secret the pod reads; to also save AI Agent suggestion runs there, give that user write access to `advisor_checkpoints` and `advisor_checkpoint_writes` only. Deployment is a multi-container pod (frontend on 8080, backend sidecar on 8000) described in `.drone.yml` and `environment/staging.yaml`; pushing to `staging` triggers it. Create the secret `agentic-demand-forecasting-secrets` (keys `MONGODB_URI`, `DATABASE_NAME`) first, as described in [KANOPY_DEPLOYMENT_README.md](KANOPY_DEPLOYMENT_README.md).
 
-## Common errors
+## Troubleshooting
 
 - **Backend:** make sure an `.env` file exists with valid values. See `backend/.env.example` for the required keys.
-- **Frontend:** make sure an `.env.local` file exists with valid values.
 - **Dashboard says results are missing (503):** run the scripts in step 1, and start the backend with `--group analysis`.
 - **404 for a store:** only stores 882 and 685 have results.
 - **Live demo tab fails to load:** the backend on port 8000 may be an old process without `/api/replay`. Restart it.

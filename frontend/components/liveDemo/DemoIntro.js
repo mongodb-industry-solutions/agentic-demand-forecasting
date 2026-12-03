@@ -32,7 +32,8 @@ export default function DemoIntro() {
           <span>You play: {ASSISTED_SERIES.label}</span>
         </div>
         <p className="text-xs" style={{ color: TEXT_PRIMARY }}>
-          HITL means human in the loop: you choose Adjust or Hold at monthly reviews and agent alarms.
+          You own the official forecast: Adjust publishes the model recommendation; Hold keeps the
+          current published number. HITL means human in the loop.
         </p>
       </div>
     </header>

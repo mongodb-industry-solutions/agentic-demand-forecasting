@@ -8,9 +8,9 @@ import { describeRecentSales, describeReactionSpeed, formatSignedPercent } from 
 import AiSuggestion from "./AiSuggestion";
 
 const REASON_TEXT = {
-  scheduled: null,
+  scheduled: "The monthly review is asking whether to publish a different official forecast.",
   agent_flag: "The agent spotted a shift in this store's sales and flagged it between monthly reviews.",
-  agent_gap: "The agent's forecast for next week moved far enough from yours to flag a review.",
+  agent_gap: "The model's recommendation moved far enough from the published forecast to flag a review.",
 };
 
 const CARD_STYLES = {
@@ -61,7 +61,9 @@ export default function DecisionPrompt({ prompt, rows, isBusy, onDecide, onAutop
 
   const adjustButton = (
     <Button variant={agentAgrees ? "default" : "primary"} onClick={handleAdjust} disabled={isBusy}>
-      {agentAgrees ? "Adjust (no change)" : `Adjust to ${formatSales(prompt.agent_forecast)} (${change})`}
+      {agentAgrees
+        ? "Adjust & publish (no change)"
+        : `Adjust & publish ${formatSales(prompt.agent_forecast)} (${change})`}
     </Button>
   );
   const holdButton = (
@@ -86,7 +88,7 @@ export default function DecisionPrompt({ prompt, rows, isBusy, onDecide, onAutop
             {theme.badgeLabel}
           </span>
           <h3 className="font-semibold" style={{ color: TEXT_PRIMARY }}>
-            Your call: forecast for week of {formatDate(prompt.week_start)}
+            Your call: publish the forecast for {formatDate(prompt.week_start)}
           </h3>
         </div>
         <span className="text-xs font-medium" style={{ color: palette.purple.dark2 }}>
@@ -103,8 +105,12 @@ export default function DecisionPrompt({ prompt, rows, isBusy, onDecide, onAutop
       <p className="text-sm" style={{ color: TEXT_PRIMARY }}>
         {recentSales && <strong>{recentSales} </strong>}
         {agentAgrees
-          ? "The agent's forecast matches yours, so Adjust would change nothing."
-          : `The agent forecasts ${formatSales(prompt.agent_forecast)} for next week (${change} vs. your ${formatSales(prompt.published)}).`}
+          ? "The agentic model recommendation matches the published forecast, so Adjust would change nothing."
+          : `The agentic model recommends ${formatSales(prompt.agent_forecast)} for next week (${change} vs. the published ${formatSales(prompt.published)}).`}
+      </p>
+      <p className="text-xs" style={{ color: TEXT_SECONDARY }}>
+        Adjust makes the recommendation official for future weeks. Hold keeps the current published
+        forecast. Neither action changes the underlying model.
       </p>
 
       <ul className="flex flex-col gap-1 text-xs" style={{ color: TEXT_SECONDARY }}>

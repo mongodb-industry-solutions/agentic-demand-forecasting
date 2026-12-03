@@ -44,26 +44,26 @@ export const FORECAST_MODE = "adaptive";
 /** What each step does, shown under it in the weekly loop; what each step found goes to the weekly log. */
 export const WEEK_STEP_HINTS = [
   "This week's sales are revealed.",
-  "It compares your forecast with the new sales.",
-  "Only when your forecast seems to be falling behind.",
+  "It compares the published forecast with the new sales.",
+  "Only when the published forecast seems to be falling behind.",
   "At monthly reviews and alarms, you choose Adjust or Hold.",
 ];
 
 export const DEMO_STORY =
-  "Replay real weekly sales from a Rossmann store where a competitor opened nearby. Your forecast is reviewed monthly; an agent checks every week and raises an alarm when it falls behind. You'll find out when the opening happened at the end.";
+  "Two processes work together: the model produces a recommendation, and the planner decides what becomes the official published forecast. Replay weekly sales to see the difference between static and agentic recommendations—and the human decisions built on them.";
 
 /** Shown above the Start button: who the visitor plays and what they're asked to judge. Never says when the change comes. */
 export const PLANNER_BRIEF = {
   title: `You play ${LIVE_LABELS.assisted} (solid purple line).`,
-  body: `Sales arrive one week at a time. When the demo pauses, the "Hold" button keeps your forecast and the "Adjust" button switches to the agent's. There's no wrong answer: at the end you'll see when the change happened and how your calls compared with ${LIVE_LABELS.alone}.`,
+  body: `Sales arrive one week at a time. The green model recommendation may adapt weekly, but only you can publish a new official number. "Hold" keeps the published forecast; "Adjust" adopts the recommendation. Compare your calls with ${LIVE_LABELS.alone}.`,
 };
 
 /** One-line guide to the chart lines, in the story's order: what happened, the scheduled process, the agent. */
 export const LINE_GUIDE = [
   { key: "actual", text: "what the store sold" },
-  { key: "alone", text: "monthly reviews, adjusts only after a big miss" },
-  { key: "agent", text: "the agent's forecast, updated weekly once it spots a change" },
-  { key: "assisted", text: "you: Adjust or Hold at reviews and alarms" },
+  { key: "alone", text: "human-published forecast from manual reviews" },
+  { key: "agent", text: "agentic model's current recommendation" },
+  { key: "assisted", text: "your official forecast, published with agent assistance" },
 ];
 
 export const STATUS = {

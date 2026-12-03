@@ -37,9 +37,10 @@ export default function DemoSettings({ demo, threshold, defaultThreshold }) {
       </label>
 
       <div className="flex flex-col gap-1">
-        <span className="font-semibold">Agent forecast</span>
+        <span className="font-semibold">Agentic model</span>
         <p style={{ color: TEXT_SECONDARY }}>
-          Adaptive: the agent re-tunes how fast it reacts to new sales each week, based on its recent misses.
+          The model can re-tune its reaction to new sales each week. That changes its recommendation,
+          not the official published forecast.
         </p>
       </div>
 
@@ -64,8 +65,8 @@ export default function DemoSettings({ demo, threshold, defaultThreshold }) {
             onMetricChange={demo.setMetric}
           />
           <p className="text-xs" style={{ color: TEXT_SECONDARY }}>
-            The miss limit is the rule {LIVE_LABELS.alone} follows and also sets when the agent flags a gap
-            from your forecast. When {LIVE_LABELS.alone} adjusts, it switches to the {LIVE_LABELS.fixed} line.
+            The miss limit controls when {LIVE_LABELS.alone} adopts a new number and when the agent
+            flags a gap. In the manual process, an adjustment publishes the {LIVE_LABELS.fixed}.
           </p>
         </div>
       </details>

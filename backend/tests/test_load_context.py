@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from scripts.load_context import Window, validate_news, validate_weather
+from scripts.load_context import Window, upsert_documents, validate_news, validate_weather
 
 WINDOW = Window(
     weeks=[date(2013, 1, 7) + timedelta(weeks=n) for n in range(45)], event_week=12, opening=date(2013, 4, 1),
@@ -63,3 +63,27 @@ def test_weather_needs_exactly_one_document_per_demo_week():
     assert any("not the start of one of store 1's demo weeks" in error for error in errors), errors
     assert any("already has weather" in error for error in errors), errors
     assert any("missing 1 of its 45 demo weeks" in error for error in errors), errors
+
+
+def test_upsert_documents_replaces_matching_records_without_deleting_collection():
+    operations = []
+
+    class Collection:
+        def bulk_write(self, updates, *, ordered):
+            operations.extend(updates)
+            assert ordered is False
+            return object()
+
+    docs = [
+        {"store_id": 1, "week_start": "2013-01-07", "avg_temp_c": 5},
+        {"store_id": 1, "week_start": "2013-01-14", "avg_temp_c": 6},
+    ]
+
+    upsert_documents(Collection(), docs, ("store_id", "week_start"))
+
+    assert [operation._filter for operation in operations] == [
+        {"store_id": 1, "week_start": "2013-01-07"},
+        {"store_id": 1, "week_start": "2013-01-14"},
+    ]
+    assert all(operation._upsert for operation in operations)
+    assert [operation._doc for operation in operations] == docs

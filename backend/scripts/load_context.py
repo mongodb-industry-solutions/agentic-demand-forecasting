@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
+from pymongo import ReplaceOne
+
 from analysis.data_loader import DEFAULT_DATA_DIR, load_stores, load_train
 from analysis.events import competitor_open_dates, with_windows
 from analysis.metrics import weekly_sales
@@ -37,6 +39,10 @@ COMPETITOR_WORDS = re.compile(r"\b(drugstores?|competitors?|rivals?|chemists?|ph
 INDEXES = {
     names.NEWS: [("store_id", 1), ("published_at", -1)],
     names.WEATHER: [("store_id", 1), ("week_start", -1)],
+}
+UPSERT_KEYS = {
+    names.NEWS: ("store_id", "published_at", "category", "headline"),
+    names.WEATHER: ("store_id", "week_start"),
 }
 
 
@@ -210,6 +216,15 @@ def to_documents(docs: list[dict], date_field: str) -> list[dict]:
     return [{**doc, date_field: datetime.combine(date.fromisoformat(doc[date_field]), time())} for doc in docs]
 
 
+def upsert_documents(collection, docs: list[dict], key_fields: tuple[str, ...]):
+    """Upsert a generated context snapshot without deleting the data already in use."""
+    operations = [
+        ReplaceOne({field: doc[field] for field in key_fields}, doc, upsert=True)
+        for doc in docs
+    ]
+    return collection.bulk_write(operations, ordered=False)
+
+
 def read_json(path: Path) -> list:
     if not path.exists():
         raise SystemExit(f"{path} not found.")
@@ -244,11 +259,9 @@ def main() -> None:
     print(f"Writing to database '{connector.database_name}'")
     for collection, docs in documents.items():
         target = connector.get_collection(collection)
-        # These collections hold only this script's data, so replacing everything keeps reruns idempotent
-        removed = target.delete_many({}).deleted_count
-        target.insert_many(docs)
+        result = upsert_documents(target, docs, UPSERT_KEYS[collection])
         target.create_index(INDEXES[collection])
-        print(f"{collection}: {len(docs)} documents loaded ({removed} previous removed), index on "
+        print(f"{collection}: {result.upserted_count} inserted, {result.modified_count} updated, index on "
               f"{', '.join(field for field, _ in INDEXES[collection])}")
 
 

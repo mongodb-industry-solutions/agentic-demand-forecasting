@@ -250,7 +250,29 @@ uv run --group analysis python -m scripts.load_context             # replaces bo
 
   It needs the Kaggle CSVs for this check.
 
-On staging the backend runs with `DATA_SOURCE=mongo` (locally the default is `files`). Use a **read-only** database user for the secret the pod reads; to also save AI Agent suggestion runs there, give that user write access to `advisor_checkpoints` and `advisor_checkpoint_writes` only. Deployment is a multi-container pod (frontend on 8080, backend sidecar on 8000) described in `.drone.yml` and `environment/staging.yaml`; pushing to `staging` triggers it. Create the secret `agentic-demand-forecasting-secrets` (keys `MONGODB_URI`, `DATABASE_NAME`) first, as described in [KANOPY_DEPLOYMENT_README.md](KANOPY_DEPLOYMENT_README.md).
+On staging the backend runs with `DATA_SOURCE=mongo` (locally the default is `files`). Use a
+**read-only** database user for the secret the pod reads; to also save AI Agent suggestion runs there,
+give that user write access to `advisor_checkpoints` and `advisor_checkpoint_writes` only.
+
+Before deployment, create `agentic-demand-forecasting-secrets` with every key referenced by
+`environment/staging.yaml`:
+
+- `MONGODB_URI`
+- `DATABASE_NAME`
+- `VOYAGE_API_KEY`
+- `LLM_PROVIDER`
+- `LLM_MODEL`
+- `LLM_GATEWAY`
+- `GROVE_API_KEY`
+- `GROVE_OPENAI_BASE_URL`
+- `GROVE_ANTHROPIC_BASE_URL`
+- `AI_GATEWAY_API_KEY`
+- `AI_GATEWAY_ANTHROPIC_BASE_URL`
+
+All values are operator-provided and must remain outside source control. A missing required
+`secretKeyRef` key prevents the pod from starting. The multi-container deployment is described in
+`.drone.yml` and `environment/staging.yaml`; see
+[KANOPY_DEPLOYMENT_README.md](KANOPY_DEPLOYMENT_README.md) for the secret-creation workflow.
 
 ## Troubleshooting
 

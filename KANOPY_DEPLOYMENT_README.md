@@ -212,6 +212,14 @@ envSecrets:
   MONGODB_URI: session-temp-kanopy # Name of the K8s secret containing MongoDB URI
   DATABASE_NAME: session-temp-kanopy # Name of the K8s secret containing database name
   VOYAGE_API_KEY: session-temp-kanopy # Name of the K8s secret containing Voyage AI API key
+  LLM_PROVIDER: session-temp-kanopy
+  LLM_MODEL: session-temp-kanopy
+  LLM_GATEWAY: session-temp-kanopy
+  GROVE_API_KEY: session-temp-kanopy
+  GROVE_OPENAI_BASE_URL: session-temp-kanopy
+  GROVE_ANTHROPIC_BASE_URL: session-temp-kanopy
+  AI_GATEWAY_API_KEY: session-temp-kanopy
+  AI_GATEWAY_ANTHROPIC_BASE_URL: session-temp-kanopy
 ```
 
 #### 3. Sidecar Container Secrets (Multi-Container Pod Only)
@@ -238,7 +246,13 @@ sidecarContainers:
           secretKeyRef:
             name: <your-secret-name>
             key: VOYAGE_API_KEY
+      # Add the remaining LLM secretKeyRef entries shown in environment/staging.yaml.
+      # Do not put credential or endpoint values in this file.
 ```
+
+Every `secretKeyRef` is required unless the manifest explicitly sets `optional: true`. Therefore all
+keys referenced by `environment/staging.yaml` must exist in the named Kubernetes Secret before
+deployment, even if a particular LLM gateway is not selected for a request.
 
 ### Cloud Provider Setup
 
@@ -295,8 +309,20 @@ Before deploying, create the required secrets in your Kubernetes namespace:
 # Set your namespace
 NAMESPACE=industrysolutions
 
-# Create MongoDB connection secret
-helm ksec set <secret-group> MONGODB_URI="your-mongodb-uri" DATABASE_NAME="your-database-name"
+# Supply every required key to the secret group. Values must be provided by the operator;
+# do not replace these placeholders with real values in source-controlled files.
+helm ksec set <secret-group> \
+  MONGODB_URI="<mongodb-uri>" \
+  DATABASE_NAME="<database-name>" \
+  VOYAGE_API_KEY="<voyage-api-key>" \
+  LLM_PROVIDER="<provider>" \
+  LLM_MODEL="<model>" \
+  LLM_GATEWAY="<gateway>" \
+  GROVE_API_KEY="<grove-api-key>" \
+  GROVE_OPENAI_BASE_URL="<openai-base-url>" \
+  GROVE_ANTHROPIC_BASE_URL="<anthropic-base-url>" \
+  AI_GATEWAY_API_KEY="<ai-gateway-api-key>" \
+  AI_GATEWAY_ANTHROPIC_BASE_URL="<ai-gateway-base-url>"
 
 ```
 
@@ -349,6 +375,14 @@ envSecrets:
   MONGODB_URI: python-nextjs-demo-secrets
   DATABASE_NAME: python-nextjs-demo-secrets
   VOYAGE_API_KEY: python-nextjs-demo-secrets
+  LLM_PROVIDER: python-nextjs-demo-secrets
+  LLM_MODEL: python-nextjs-demo-secrets
+  LLM_GATEWAY: python-nextjs-demo-secrets
+  GROVE_API_KEY: python-nextjs-demo-secrets
+  GROVE_OPENAI_BASE_URL: python-nextjs-demo-secrets
+  GROVE_ANTHROPIC_BASE_URL: python-nextjs-demo-secrets
+  AI_GATEWAY_API_KEY: python-nextjs-demo-secrets
+  AI_GATEWAY_ANTHROPIC_BASE_URL: python-nextjs-demo-secrets
 ```
 
 This ensures your application has access to all necessary configuration values and secrets for proper operation in both staging and production environments.

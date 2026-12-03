@@ -16,8 +16,9 @@ env:
 
 # Backend sidecar (the image and port are set by .drone.yml). Read-only API: DATA_SOURCE=mongo makes it
 # read the collections filled by scripts.load_to_atlas, never the Kaggle files.
-# Secret `agentic-demand-forecasting-secrets` (keys MONGODB_URI, DATABASE_NAME) is created by the operator:
-# use a database user with read-only access to the demo database.
+# Secret `agentic-demand-forecasting-secrets` is created by the operator. Every key referenced below
+# must exist because these are required secretKeyRef entries. Keep credential and endpoint values out
+# of source control.
 sidecarContainers:
   - name: backend
     image: 795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/agentic-demand-forecasting-backend:latest
@@ -64,6 +65,16 @@ sidecarContainers:
           secretKeyRef:
             name: agentic-demand-forecasting-secrets
             key: GROVE_API_KEY
+      - name: GROVE_OPENAI_BASE_URL
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: GROVE_OPENAI_BASE_URL
+      - name: GROVE_ANTHROPIC_BASE_URL
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: GROVE_ANTHROPIC_BASE_URL
       - name: AI_GATEWAY_API_KEY
         valueFrom:
           secretKeyRef:

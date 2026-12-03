@@ -166,10 +166,10 @@ The LLM connection (`backend/agentic/llm.py`) supports two gateways, selected wi
 - **`grove`:** set `LLM_GATEWAY=grove`, `LLM_PROVIDER` to `openai` or `anthropic`, `LLM_MODEL`,
   and `GROVE_API_KEY`.
 
-See `backend/.env.example`, and start the backend with the `agentic` group (step 2 below). Without these
 Copy `backend/.env.example` to `backend/.env` and fill in the URL and credential values for the
-selected gateway. Gateway URLs are not stored in source code; the same variables can be supplied by
-the runtime environment. Start the backend with the `agentic` group (step 2 below). Without these
+selected gateway. Gateway URLs are not stored in source code; the same variables can be supplied by the
+runtime environment. Start the backend with the `agentic` group (step 2 below). Without these settings,
+the button shows which settings are missing.
 settings, the button shows which settings are missing. To check the connection, run from `backend/`
 (prints the model's reply, never the key):
 

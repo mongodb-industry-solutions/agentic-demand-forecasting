@@ -5,11 +5,12 @@ WORKDIR /
 # uv installation
 RUN pip install uv
 
-# Copy project files
-COPY /backend/pyproject.toml ./
+# Copy dependency manifests so this layer is cached until dependencies change.
+COPY backend/pyproject.toml backend/uv.lock ./
 
 # Include LangGraph for the live demo's feedback-driven forecasting mode.
-RUN uv sync --no-dev --group analysis --group agentic
+# The backend runs from source and is not a package, so do not ask Hatchling to build the project.
+RUN uv sync --frozen --no-dev --no-install-project --group analysis --group agentic
 
 # Copy the rest of the backend code
 COPY ./backend/ .
@@ -17,5 +18,5 @@ COPY ./backend/ .
 # Multi-container pod: the frontend reaches the backend on 127.0.0.1:8000 inside the pod
 EXPOSE 8000
 
-# Run from the venv directly: `uv run` would re-resolve dependencies at start-up (no lockfile in the image)
+# Run from the venv directly; the application modules are imported from the image root.
 CMD ["/.venv/bin/uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

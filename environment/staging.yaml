@@ -8,6 +8,7 @@ ownership:
 
 # Frontend container. It holds no secrets: only the backend sidecar talks to MongoDB.
 env:
+  # Next.js requires its production runtime mode; "staging" is represented by the deployed environment.
   NODE_ENV: staging
   # Backend runs as a sidecar in the same pod (port 8000), reachable over loopback
   BACKEND_URL: http://127.0.0.1:8000

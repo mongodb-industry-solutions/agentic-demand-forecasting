@@ -14,16 +14,26 @@ const METRICS = METRIC_OPTIONS.map((option) => option.value);
 const CODE_BY_ACTION = { adjust: "a", hold: "h" };
 const MAX_SET_FORECAST = 999_999_999; // the backend accepts up to 9 digits
 
-/** A decision is Adjust, Hold, or "custom": publish a set forecast amount (e.g. the AI agent's). */
+/** A decision is Adjust, Hold, or "custom" (publish a set amount), with an optional alpha parameter override. */
+const isValidAlpha = (alpha) => {
+  if (alpha == null) return true;
+  if (!Number.isFinite(alpha)) return false;
+  const pct = Math.round(alpha * 100);
+  return pct >= 1 && pct <= 100;
+};
+
 const isValidDecision = (d) =>
   Number.isInteger(d.week) &&
   d.week >= 0 &&
   d.week < 1000 &&
+  isValidAlpha(d.alpha) &&
   (d.action in CODE_BY_ACTION ||
     (d.action === "custom" && Number.isFinite(d.forecast) && Math.round(d.forecast) >= 1 && d.forecast <= MAX_SET_FORECAST));
 
-const encodeDecision = (d) =>
-  `${d.week}:${d.action === "custom" ? `c${Math.round(d.forecast)}` : CODE_BY_ACTION[d.action]}`;
+const encodeDecision = (d) => {
+  const base = `${d.week}:${d.action === "custom" ? `c${Math.round(d.forecast)}` : CODE_BY_ACTION[d.action]}`;
+  return d.alpha != null ? `${base}@${Math.round(d.alpha * 100)}` : base;
+};
 
 /**
  * Check replay settings that come from the browser; the backend checks them again.

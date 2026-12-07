@@ -92,9 +92,14 @@ export const useLiveDemo = () => {
   }, [status, revealed, phase, rows, pending, speed]);
 
   const handleDecide = useCallback(
-    (action, forecast) => {
+    (action, forecast, alpha) => {
       if (!pending) return;
-      const decision = { week: pending.week_index, action, ...(action === "custom" ? { forecast } : {}) };
+      const decision = {
+        week: pending.week_index,
+        action,
+        ...(action === "custom" ? { forecast } : {}),
+        ...(alpha != null ? { alpha } : {}),
+      };
       const next = [...decisions, decision];
       setDecisions(next);
       fetchReplay(next);

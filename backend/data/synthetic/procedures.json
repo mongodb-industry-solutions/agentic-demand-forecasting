@@ -1,0 +1,19 @@
+[
+  {
+    "procedure_id": "demand_shift_review",
+    "name": "Demand Shift Forecast Review",
+    "description": "Investigate a store's weekly forecast review or shift alarm by combining sales history, promotions, holidays, local news, weather, and candidate reaction speeds (alphas).",
+    "when_to_use": "Use for any weekly demand forecast review or shift alarm when deciding whether the planner should Hold or Adjust next week's published forecast.",
+    "tools": [
+      "get_rules_agent_assessment",
+      "get_sales_history",
+      "get_promotions",
+      "get_holidays",
+      "get_news",
+      "get_weather",
+      "compare_alphas"
+    ],
+    "instructions": "Start with get_rules_agent_assessment, check recent sales along with promotions, holidays, local news, and weather for external drivers, and run compare_alphas to compare faster vs. slower reaction speeds before recommending Hold or Adjust.",
+    "enabled": true
+  }
+]

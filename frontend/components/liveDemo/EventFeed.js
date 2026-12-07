@@ -21,7 +21,7 @@ const TONES = {
  * @param groups week groups from buildActivityLog
  */
 export default function EventFeed({ groups }) {
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState(false);
   const panelId = useId();
   const handleToggle = () => setIsOpen((open) => !open);
 

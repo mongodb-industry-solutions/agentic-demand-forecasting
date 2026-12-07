@@ -82,11 +82,14 @@ SYSTEM_PROMPT = (
     "You are adjusting the agentic Alpha value which by default is .70, if you suggest a different value let it be at LEAST + or - 0.05."
 )
 RESPOND_INSTRUCTION = (
-    "Give your recommendation now: adjust or hold; for adjust, the forecast to publish for next week in "
-    "sales units; a refined reaction-speed alpha from compare_alphas that differs from the current active "
-    "alpha by at least 0.05 (step up to react faster to a shift, or step down to smooth promo/holiday noise); "
-    "your confidence; a rationale of at most three plain-language sentences for a planner without a technical "
-    "background; and up to four short factors you considered."
+    "Give your recommendation now: adjust or hold. Recommend hold (and omit alpha) when the current "
+    "Agent-Assisted Published Forecast and current_active_alpha already look right — do not force a change "
+    "when evidence favors staying put. For adjust, give the forecast to publish for next week in sales units. "
+    "Only provide a numeric alpha when you recommend changing the Agentic Model's reaction speed from "
+    "current_active_alpha (pick a refined value from compare_alphas that differs from current_active_alpha "
+    "by at least 0.05; never refer to the historical pre-event store_usual_alpha as the current alpha). "
+    "Include your confidence, a rationale of at most three plain-language sentences for a planner without a "
+    "technical background, and up to four short factors you considered."
 )
 TRIGGER_TEXT = {
     ("review", "scheduled"): "a scheduled monthly review",
@@ -203,10 +206,10 @@ def make_advisor_tools(
         }
         if "agent_model" in prompt:
             model = prompt["agent_model"]
+            assessment["current_active_alpha"] = round(float(model["alpha"]), 2)
             assessment["forecasting_agent_alpha"] = {
-                "current": model["alpha"],
-                "selected": model["alpha"],
-                "store_usual": model["base_alpha"],
+                "current_active_alpha": round(float(model["alpha"]), 2),
+                "historical_pre_event_alpha": round(float(model["base_alpha"]), 2),
                 "source": model["reason"],
             }
         return assessment
@@ -270,9 +273,15 @@ def make_advisor_tools(
             note = "The model hasn't started updating yet, so every alpha gives the same forecast."
         elif not scored:
             note = "No weeks have been forecast since the model started updating, so there is no recent miss yet."
+        elif current_alpha is not None:
+            note = (
+                f"The Agentic Model is currently running at alpha {round(float(current_alpha), 2)} "
+                f"(its initial pre-event fit was {round(known['base_alpha'], 2)}). "
+                "Any parameter change moves alpha away from the current active alpha."
+            )
         return {
+            **({"current_active_alpha": round(float(current_alpha), 2)} if current_alpha is not None else {}),
             "store_usual_alpha": round(known["base_alpha"], 2),
-            **({"current_model_alpha": round(float(current_alpha), 2)} if current_alpha is not None else {}),
             "weeks_scored": len(scored),
             "candidates": candidates,
             **({"note": note} if note else {}),
@@ -507,7 +516,13 @@ def build_advisor_graph(
 
 
 def _refined_alpha(raw_alpha: float | None, recommendation: str, prompt: dict) -> float | None:
-    """Validate the suggested alpha and ensure it shifts by at least ±0.05 from the active adaptive alpha."""
+    """Validate the suggested alpha.
+
+    - On 'hold': keep a genuinely different alpha if the model recommends tuning reaction speed; otherwise
+      return None so a plain Hold does not force a parameter change.
+    - On 'adjust': if the model echoes the current active alpha unchanged, refine it by ±0.05 so the
+      parameter adjustment option always proposes an actual change.
+    """
     if raw_alpha is not None and (not math.isfinite(raw_alpha) or not 0 < raw_alpha <= 1):
         return None
     clean_alpha = round(raw_alpha, 2) if raw_alpha is not None else None
@@ -515,11 +530,13 @@ def _refined_alpha(raw_alpha: float | None, recommendation: str, prompt: dict) -
     if current_alpha is None:
         return clean_alpha
     current_alpha = round(float(current_alpha), 2)
-    if clean_alpha is None or abs(clean_alpha - current_alpha) < 0.005:
-        delta = ALPHA_NUDGE_STEP if recommendation == "adjust" else -ALPHA_NUDGE_STEP
-        nudged = round(current_alpha + delta, 2)
-        if not 0.05 <= nudged <= 0.95:
-            nudged = round(current_alpha - delta, 2)
+    same_as_current = clean_alpha is not None and abs(clean_alpha - current_alpha) < 0.005
+    if recommendation == "hold":
+        return None if (clean_alpha is None or same_as_current) else clean_alpha
+    if clean_alpha is None or same_as_current:
+        nudged = round(current_alpha + ALPHA_NUDGE_STEP, 2)
+        if nudged > 0.95:
+            nudged = round(current_alpha - ALPHA_NUDGE_STEP, 2)
         return nudged
     return clean_alpha
 

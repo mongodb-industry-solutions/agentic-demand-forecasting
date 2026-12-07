@@ -50,7 +50,7 @@ const scrollBehavior = () =>
  * glance, your decision and the chart in the middle; the running error and the weekly log on the
  * right. Columns stack on narrower screens.
  */
-export default function LiveDemo() {
+export default function LiveDemo({ onStoreChange, onSuggestionReady, onSessionReset } = {}) {
   const demo = useLiveDemo();
   const [hiddenSeries, setHiddenSeries] = useState(() => new Set(DEFAULT_HIDDEN_SERIES));
   const { data, rows, pending, revealed, phase, status } = demo;
@@ -62,6 +62,29 @@ export default function LiveDemo() {
     metric: demo.metric,
     pending,
   });
+
+  useEffect(() => {
+    onStoreChange?.(demo.storeId);
+  }, [demo.storeId, onStoreChange]);
+
+  useEffect(() => {
+    if (status === STATUS.IDLE) {
+      onSessionReset?.();
+    }
+  }, [status, onSessionReset]);
+
+  useEffect(() => {
+    if (ai.status === "ready" && ai.suggestion) {
+      onSuggestionReady?.({
+        threadId: ai.suggestion.checkpoint_thread_id ?? null,
+        storeId: demo.storeId,
+        decisionWeek: pending ? pending.week_index + 1 : null,
+        decisionWeekStart: pending?.week_start ?? null,
+        recommendation: ai.suggestion.recommendation ?? null,
+        procedure: ai.suggestion.procedure_used ?? null,
+      });
+    }
+  }, [ai.status, ai.suggestion, demo.storeId, pending, onSuggestionReady]);
 
   const config = data?.config ?? null;
   const current = revealed > 0 ? rows[revealed - 1] : null;

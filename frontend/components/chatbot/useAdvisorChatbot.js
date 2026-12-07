@@ -28,20 +28,47 @@ export function useAdvisorChatbot({ activeStoreId, latestSessionRun, refreshKey 
   const [chatError, setChatError] = useState(null);
 
   const lastAutoThreadRef = useRef(null);
+  const latestSessionRef = useRef(latestSessionRun);
+  latestSessionRef.current = latestSessionRun;
+  const refreshRequestIdRef = useRef(0);
   const storeFilter = allStores ? null : activeStoreId;
 
   const refreshRuns = useCallback(async () => {
+    const requestId = ++refreshRequestIdRef.current;
     setRunsLoading(true);
     setRunsError(null);
     const response = await getAdvisorRuns({ storeId: storeFilter, limit: 15 });
+    if (requestId !== refreshRequestIdRef.current) return;
     setRunsLoading(false);
     if (response.error) {
       setRunsError(response.error);
       return;
     }
-    setRuns(response.data?.runs ?? []);
+    const nextRuns = response.data?.runs ?? [];
+    setRuns(nextRuns);
     setSource(response.data?.source ?? null);
+    if (storeFilter != null) {
+      const sessionRun = latestSessionRef.current;
+      setSelectedThreadId((current) => {
+        if (!current) return null;
+        const matchesFetched = nextRuns.some((r) => r.thread_id === current);
+        const matchesSession = sessionRun?.threadId === current && sessionRun?.storeId === storeFilter;
+        return matchesFetched || matchesSession ? current : null;
+      });
+    }
   }, [storeFilter]);
+
+  // Clear selected thread immediately when switching to a store filter that excludes it
+  useEffect(() => {
+    if (storeFilter == null || !selectedThreadId) return;
+    const matched = runs.find((r) => r.thread_id === selectedThreadId);
+    const matchedStore =
+      matched?.metadata?.store_id ??
+      (latestSessionRun?.threadId === selectedThreadId ? latestSessionRun.storeId : null);
+    if (matchedStore != null && matchedStore !== storeFilter) {
+      setSelectedThreadId(null);
+    }
+  }, [storeFilter, selectedThreadId, runs, latestSessionRun]);
 
   // Load saved runs list when the drawer opens or store filter changes (without auto-selecting old runs)
   useEffect(() => {
@@ -76,9 +103,14 @@ export function useAdvisorChatbot({ activeStoreId, latestSessionRun, refreshKey 
     );
   }, [latestSessionRun]);
 
-  // Load the detailed trace when a run is selected and the trace panel is expanded
+  // Load the detailed trace when a run is selected and the trace panel is expanded; clear when unselected
   useEffect(() => {
-    if (!isOpen || !selectedThreadId || !traceExpanded) {
+    if (!selectedThreadId) {
+      setTrace(null);
+      setTraceError(null);
+      return;
+    }
+    if (!isOpen || !traceExpanded) {
       return;
     }
     let cancelled = false;
@@ -105,6 +137,28 @@ export function useAdvisorChatbot({ activeStoreId, latestSessionRun, refreshKey 
     setTraceError(null);
   };
 
+  // Combine saved run metadata with the instant session snapshot so the pill updates at 0ms latency
+  const matchedSavedRun = runs.find((r) => r.thread_id === selectedThreadId) ?? null;
+  const activeRun =
+    matchedSavedRun ??
+    (selectedThreadId &&
+    latestSessionRun?.threadId === selectedThreadId &&
+    (storeFilter == null || latestSessionRun.storeId === storeFilter)
+      ? {
+          thread_id: latestSessionRun.threadId,
+          metadata: {
+            store_id: latestSessionRun.storeId,
+            decision_week: latestSessionRun.decisionWeek,
+            decision_week_start: latestSessionRun.decisionWeekStart,
+          },
+          suggestion: latestSessionRun.recommendation
+            ? { recommendation: latestSessionRun.recommendation }
+            : null,
+          selected_procedure: latestSessionRun.procedure,
+          step_count: null,
+        }
+      : null);
+
   const handleSend = async (rawText) => {
     const text = rawText.trim();
     if (!text || sending) return;
@@ -118,7 +172,7 @@ export function useAdvisorChatbot({ activeStoreId, latestSessionRun, refreshKey 
     const response = await sendChatMessage({
       message: text,
       history: historyBefore,
-      threadId: selectedThreadId,
+      threadId: activeRun?.thread_id ?? null,
       storeId: storeFilter,
     });
     setSending(false);
@@ -145,26 +199,6 @@ export function useAdvisorChatbot({ activeStoreId, latestSessionRun, refreshKey 
     setMessages([]);
     setChatError(null);
   };
-
-  // Combine saved run metadata with the instant session snapshot so the pill updates at 0ms latency
-  const matchedSavedRun = runs.find((r) => r.thread_id === selectedThreadId) ?? null;
-  const activeRun =
-    matchedSavedRun ??
-    (selectedThreadId && latestSessionRun?.threadId === selectedThreadId
-      ? {
-          thread_id: latestSessionRun.threadId,
-          metadata: {
-            store_id: latestSessionRun.storeId,
-            decision_week: latestSessionRun.decisionWeek,
-            decision_week_start: latestSessionRun.decisionWeekStart,
-          },
-          suggestion: latestSessionRun.recommendation
-            ? { recommendation: latestSessionRun.recommendation }
-            : null,
-          selected_procedure: latestSessionRun.procedure,
-          step_count: null,
-        }
-      : null);
 
   return {
     isOpen,

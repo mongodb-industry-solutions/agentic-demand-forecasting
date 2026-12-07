@@ -11,6 +11,7 @@ Both sources return the same shapes, so the routers and analysis code do not kno
 """
 
 import json
+import logging
 import operator
 import os
 from datetime import datetime, timedelta
@@ -20,6 +21,8 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from db import collection_names as collections
+
+logger = logging.getLogger(__name__)
 
 OUT_DIR = Path(__file__).resolve().parent.parent / "data" / "outputs"
 SYNTHETIC_DIR = Path(__file__).resolve().parent.parent / "data" / "synthetic"
@@ -145,6 +148,24 @@ def read_news(
 def read_weather(store_id: int, before: datetime, weeks_back: int) -> list[dict]:
     """Synthetic weekly weather for one store, for weeks starting before `before`, newest first."""
     return _read_context(collections.WEATHER, "week_start", weather_filter(store_id, before, weeks_back), 0)
+
+
+def read_procedures() -> list[dict]:
+    """Enabled advisor procedure documents from MongoDB (with checked-in JSON fallback if not seeded yet)."""
+    if _source() == "mongo":
+        docs = _find(collections.PROCEDURES, {"enabled": True}, sort=[("procedure_id", 1)])
+        if docs:
+            return docs
+        logger.warning("No enabled procedures in MongoDB '%s'; falling back to local procedures.json.", collections.PROCEDURES)
+    return [dict(doc) for doc in _procedures_file() if doc.get("enabled", True)]
+
+
+@lru_cache(maxsize=1)
+def _procedures_file() -> tuple[dict, ...]:
+    path = SYNTHETIC_DIR / "procedures.json"
+    if not path.exists():
+        return ()
+    return tuple(json.loads(path.read_text()))
 
 
 def _read_context(collection: str, date_field: str, query: dict, limit: int) -> list[dict]:

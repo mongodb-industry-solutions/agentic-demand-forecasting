@@ -98,19 +98,25 @@ def _cumulative_rmse(sq_errors: dict[str, list[float]]) -> dict[str, float | Non
     return {k: (round(float(np.sqrt(np.mean(v))), 2) if v else None) for k, v in sq_errors.items()}
 
 
-def _parse_choice(choice) -> tuple[str, float | None]:
-    """A decision is "adjust", "hold", or {"action": "custom", "forecast": value} to publish a set amount."""
+def _parse_choice(choice) -> tuple[str, float | None, float | None]:
+    """A decision is "adjust", "hold", or a dict with action ("adjust"|"hold"|"custom"), optional forecast,
+    and optional alpha parameter override in (0, 1]."""
     if isinstance(choice, dict):
-        action, forecast = choice.get("action"), choice.get("forecast")
+        action, forecast, new_alpha = choice.get("action"), choice.get("forecast"), choice.get("alpha")
     else:
-        action, forecast = choice, None
+        action, forecast, new_alpha = choice, None, None
     if action not in ACTIONS:
         raise ValueError(f"decision must be one of {ACTIONS}, got {action!r}")
+    parsed_alpha = None
+    if new_alpha is not None:
+        if not isinstance(new_alpha, (int, float)) or not np.isfinite(new_alpha) or not 0 < float(new_alpha) <= 1:
+            raise ValueError("alpha override must be in (0, 1]")
+        parsed_alpha = round(float(new_alpha), 2)
     if action == "custom":
         if not isinstance(forecast, (int, float)) or not np.isfinite(forecast) or forecast <= 0:
             raise ValueError("a custom decision needs a positive forecast")
-        return action, float(forecast)
-    return action, None
+        return action, float(forecast), parsed_alpha
+    return action, None, parsed_alpha
 
 
 def forecast_model_context(series: pd.DataFrame, event: pd.Series, pre_weeks: int = PRE_WEEKS,
@@ -157,7 +163,18 @@ def run_replay(
         fitted if FIXED_TRACK_TEST_ALPHA is None
         else tracked_levels(actual, FIXED_TRACK_TEST_ALPHA, level0, e)
     )
-    tracked, agent_model = adaptive_levels(actual, fitted, alpha, e) if adaptive_alpha else (fitted, None)
+    tracked = np.full(n, level0)
+    feedback_graph, feedback_state, agent_model = None, None, None
+    if adaptive_alpha:
+        from agentic.feedback import build_feedback_graph, initial_feedback_state
+
+        feedback_graph = build_feedback_graph()
+        feedback_state = initial_feedback_state(alpha, float(level0))
+        agent_model = [
+            {"base_alpha": alpha, "alpha": alpha, "reason": "waiting_for_observations",
+             "scored_weeks": 0, "scores": []}
+            for _ in range(n)
+        ]
 
     default, source = default_threshold(w["pre_sales"], alpha)
     thr = default if threshold is None else float(threshold)
@@ -167,15 +184,16 @@ def run_replay(
 
     forecasts = {k: np.full(n, level0) for k in LINES}
     forecasts["fixed"] = fixed
-    forecasts["agent"] = tracked
     pub = {"alone": level0, "assisted": level0}
     last = {"alone": 0, "assisted": 0}  # week of the previous decision on each line
+    alpha_override: float | None = None
     reviewed_gap = 0.0
     followup_increase = max(1.0, thr / 2)  # percentage points
     sq_errors = {k: [] for k in LINES}
     rows, decisions = [], []
 
     for i in range(n):
+        forecasts["agent"][i] = tracked[i]
         is_review = i in review_weeks
 
         # Automatic consultant: only at scheduled reviews
@@ -227,11 +245,13 @@ def run_replay(
             choice = decide(i, prompt)
             if choice is None:
                 return {"config": config, "rows": rows, "pending": prompt, "summary": None}
-            action, custom_forecast = _parse_choice(choice)
+            action, custom_forecast, new_alpha = _parse_choice(choice)
             if action == "adjust":
                 pub["assisted"] = tracked[i]
             elif action == "custom":
                 pub["assisted"] = custom_forecast
+            if new_alpha is not None:
+                alpha_override = new_alpha
             # Hold and a custom amount leave a gap to the agent; only a wider gap re-alerts before it closes
             new_gap = abs(tracked[i] - pub["assisted"]) / pub["assisted"] * 100
             reviewed_gap = new_gap if new_gap > thr else 0.0
@@ -240,6 +260,7 @@ def run_replay(
                 "kind": kind, "reason": reason, "action": action,
                 "rule_advice": prompt["rule_advice"], "drift_pct": prompt["drift_pct"],
                 "published": round(float(pub["assisted"]), 2),
+                **({"alpha": new_alpha} if new_alpha is not None else {}),
             }
             decisions.append({"week_start": prompt["week_start"], **assisted_decision})
 
@@ -261,6 +282,29 @@ def run_replay(
         if agent_model is not None:
             row["agent_model"] = agent_model[i]
         rows.append(row)
+
+        # Advance the model for week i + 1 using only sales observed through week i (zero lookahead)
+        if i < n - 1:
+            if alpha_override is not None:
+                next_level = alpha_override * actual[i] + (1 - alpha_override) * tracked[i]
+                tracked[i + 1] = next_level
+                if feedback_state is not None and agent_model is not None:
+                    feedback_state = {**feedback_state, "level": float(next_level), "alpha": alpha_override}
+                    agent_model[i + 1] = {
+                        "base_alpha": alpha, "alpha": alpha_override, "reason": "manual_override",
+                        "scored_weeks": feedback_state.get("scored_weeks", 0),
+                        "scores": feedback_state.get("scores", []),
+                    }
+            elif i >= e:
+                if adaptive_alpha and feedback_graph is not None and feedback_state is not None and agent_model is not None:
+                    feedback_state = feedback_graph.invoke({**feedback_state, "actual": float(actual[i])})
+                    tracked[i + 1] = feedback_state["level"]
+                    agent_model[i + 1] = {
+                        "base_alpha": alpha, "alpha": feedback_state["alpha"], "reason": feedback_state["reason"],
+                        "scored_weeks": feedback_state["scored_weeks"], "scores": feedback_state["scores"],
+                    }
+                else:
+                    tracked[i + 1] = alpha * actual[i] + (1 - alpha) * tracked[i]
 
     return {
         "config": config,

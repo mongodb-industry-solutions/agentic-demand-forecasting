@@ -44,8 +44,10 @@ MAX_HISTORY_WEEKS = 26
 MAX_LOOKBACK_WEEKS = 8
 MAX_LOOKAHEAD_WEEKS = 4
 MAX_FACTORS = 4
-MAX_ALPHAS = 8
+MAX_ALPHAS = 12
 DEFAULT_ALPHAS = (0.1, 0.3, 0.5, 0.7, 0.9)
+ALPHA_NEIGHBOR_OFFSETS = (-0.10, -0.05, 0.05, 0.10)
+ALPHA_NUDGE_STEP = 0.05
 MAX_SCORED_WEEKS = 8
 MAX_CHANGE_PCT = 50  # an amount further than this from the published forecast is rejected as unusable
 DEFAULT_NEWS_DAYS = 28
@@ -59,9 +61,14 @@ NewsReader = Callable[..., list[dict]]
 WeatherReader = Callable[..., list[dict]]
 
 SYSTEM_PROMPT = (
-    "You give a second opinion on one weekly sales-forecast decision for a retail store. The planner "
-    "can Hold (keep the current published forecast) or Adjust (publish a new forecast for next week). "
-    "If you recommend Adjust, choose the amount: the forecasting agent's forecast, or a different one. "
+    "You give a second opinion on one weekly sales-forecast decision for a retail store. "
+    "You are advising ONLY on the planner's Agent-Assisted Published Forecast and the Agentic Model "
+    "Recommendation's reaction-speed parameter (alpha). Do not refer to or try to change the separate "
+    "Manual Published Forecast or Static Model benchmark, which run independently. "
+    "The planner can Hold (keep the current Agent-Assisted Published Forecast) or Adjust (publish a new "
+    "forecast for next week), and can also adopt your recommended alpha to change how fast the Agentic "
+    "Model reacts on future weeks. If you recommend Adjust, choose the amount: the Agentic Model's "
+    "forecast, or a different one. "
     "Start with get_rules_agent_assessment, then check recent sales and whether promotions or holidays "
     "explain recent or upcoming changes. Check get_news and get_weather for local events that could "
     "explain a change; a single news item is a lead, not proof, so weigh it against the sales. When you "
@@ -71,12 +78,15 @@ SYSTEM_PROMPT = (
     "each alpha has performed recently. Look for what simple rules can miss: short or holiday weeks, "
     "promotion weeks, and a sustained trend versus a one-off week. Base every number on tool results; "
     "never invent numbers."
+    "If you are going to suggest adjusting the model parameters, always base your recommendation on the checkpoint trace and explain the reasoning clearly to the user."
+    "You are adjusting the agentic Alpha value which by default is .70, if you suggest a different value let it be at LEAST + or - 0.05."
 )
 RESPOND_INSTRUCTION = (
     "Give your recommendation now: adjust or hold; for adjust, the forecast to publish for next week in "
-    "sales units, and the alpha behind it if it came from compare_alphas; your confidence; a rationale "
-    "of at most three plain-language sentences for a planner without a technical background; and up to "
-    "four short factors you considered."
+    "sales units; a refined reaction-speed alpha from compare_alphas that differs from the current active "
+    "alpha by at least 0.05 (step up to react faster to a shift, or step down to smooth promo/holiday noise); "
+    "your confidence; a rationale of at most three plain-language sentences for a planner without a technical "
+    "background; and up to four short factors you considered."
 )
 TRIGGER_TEXT = {
     ("review", "scheduled"): "a scheduled monthly review",
@@ -107,9 +117,17 @@ class Suggestion(BaseModel):
     factors: list[str] = Field(default_factory=list, description="Up to four short evidence items.")
 
 
+class ProcedureSelection(BaseModel):
+    """Which stored procedure from MongoDB the advisor chooses to handle this decision."""
+
+    procedure_id: str = Field(description="The procedure_id of the best matching procedure from the catalog.")
+    reason: str = Field(description="One short sentence explaining why this procedure fits the decision.")
+
+
 class AdvisorState(MessagesState):
     tool_rounds: int
     suggestion: dict
+    selected_procedure: dict | None
 
 
 def _week_rows(frame: pd.DataFrame, columns: dict[str, str]) -> list[dict]:
@@ -166,9 +184,11 @@ def make_advisor_tools(
 
     @tool
     def get_rules_agent_assessment() -> dict:
-        """The decision being reviewed: what triggered it, the current and suggested forecasts, how far
-        off the published forecast has been, and what the rules-based agent advises."""
+        """The Agent-Assisted Published Forecast decision being reviewed: what triggered it, the current
+        published forecast and Agentic Model Recommendation, how far off the published forecast has been,
+        and what the rules-based agent advises."""
         assessment = {
+            "forecast_line": "Agent-Assisted Published Forecast (planner-owned; separate from Manual Published Forecast)",
             "decision_week_start": prompt["week_start"],
             "trigger": TRIGGER_TEXT.get((prompt["kind"], prompt["reason"]), prompt["kind"]),
             "published_forecast": prompt["published"],
@@ -183,7 +203,12 @@ def make_advisor_tools(
         }
         if "agent_model" in prompt:
             model = prompt["agent_model"]
-            assessment["forecasting_agent_alpha"] = {"selected": model["alpha"], "store_usual": model["base_alpha"]}
+            assessment["forecasting_agent_alpha"] = {
+                "current": model["alpha"],
+                "selected": model["alpha"],
+                "store_usual": model["base_alpha"],
+                "source": model["reason"],
+            }
         return assessment
 
     @tool
@@ -218,8 +243,15 @@ def make_advisor_tools(
     def compare_alphas(alphas: list[float] | None = None) -> dict:
         """Next week's forecast from the forecasting model with different alphas, and each alpha's recent
         average miss. Higher alpha weights recent sales more and reacts faster; lower alpha smooths more.
-        Defaults to 0.1, 0.3, 0.5, 0.7, 0.9 and the store's usual alpha."""
-        requested = alphas or [*DEFAULT_ALPHAS, known["base_alpha"]]
+        Defaults to 0.1, 0.3, 0.5, 0.7, 0.9, the store's usual alpha, and fine-grained ±0.05/±0.10 steps
+        around the current active alpha."""
+        current_alpha = prompt.get("agent_model", {}).get("alpha")
+        neighbors = (
+            [round(current_alpha + offset, 2) for offset in ALPHA_NEIGHBOR_OFFSETS]
+            if current_alpha is not None
+            else []
+        )
+        requested = alphas or [*DEFAULT_ALPHAS, known["base_alpha"], *( [current_alpha] if current_alpha is not None else [] ), *neighbors]
         valid = sorted({round(float(a), 2) for a in requested if 0 < float(a) <= 1})[:MAX_ALPHAS]
         if not valid:
             return {"error": "Alphas must be between 0 (exclusive) and 1."}
@@ -240,6 +272,7 @@ def make_advisor_tools(
             note = "No weeks have been forecast since the model started updating, so there is no recent miss yet."
         return {
             "store_usual_alpha": round(known["base_alpha"], 2),
+            **({"current_model_alpha": round(float(current_alpha), 2)} if current_alpha is not None else {}),
             "weeks_scored": len(scored),
             "candidates": candidates,
             **({"note": note} if note else {}),
@@ -365,16 +398,82 @@ def build_advisor_checkpointer(client: MongoClient, db_name: str) -> BaseCheckpo
         return None
 
 
-def build_advisor_graph(model: BaseChatModel, tools: list[BaseTool], checkpointer: BaseCheckpointSaver | None = None):
-    """agent <-> tools until the agent stops calling tools or reaches MAX_TOOL_ROUNDS, then respond.
+def _format_procedure_catalog(procedures: list[dict]) -> str:
+    lines = []
+    for proc in procedures:
+        tools = ", ".join(proc.get("tools", []))
+        lines.append(
+            f"- procedure_id: {proc['procedure_id']}\n"
+            f"  name: {proc['name']}\n"
+            f"  description: {proc.get('description', '')}\n"
+            f"  when_to_use: {proc.get('when_to_use', '')}\n"
+            f"  tools: [{tools}]"
+        )
+    return "\n".join(lines)
 
-    The system prompt is the first message in the state, so a checkpointed run records exactly what the model saw.
+
+def build_advisor_graph(
+    model: BaseChatModel,
+    tools: list[BaseTool],
+    checkpointer: BaseCheckpointSaver | None = None,
+    procedures: list[dict] | None = None,
+):
+    """[select_procedure ->] agent <-> tools until the agent stops calling tools or reaches MAX_TOOL_ROUNDS, then respond.
+
+    When `procedures` (loaded from MongoDB's `procedures` collection) is provided, the model first picks a procedure
+    and only the tools listed in that procedure document are bound for the agent loop. The system prompt and selected
+    procedure live in the graph state, so a checkpointed run records exactly what the model saw and chose.
     """
-    model_with_tools = model.bind_tools(tools)
+    tools_by_name = {t.name: t for t in tools}
+    bound_cache: dict[tuple[str, ...], Any] = {}
+
+    def model_for_tools(active_tools: list[BaseTool]):
+        key = tuple(t.name for t in active_tools)
+        if key not in bound_cache:
+            bound_cache[key] = model.bind_tools(active_tools)
+        return bound_cache[key]
+
     structured = model.with_structured_output(Suggestion, method="function_calling")
+    active_procedures = [p for p in (procedures or []) if p.get("enabled", True)]
+
+    def select_procedure(state: AdvisorState) -> dict:
+        procedure_by_id = {p["procedure_id"]: p for p in active_procedures}
+        selector = model.with_structured_output(ProcedureSelection, method="function_calling")
+        question = next((m.content for m in state["messages"] if isinstance(m, HumanMessage)), "")
+        choice = selector.invoke([
+            SystemMessage(
+                "Choose the single best procedure from the catalog to investigate this forecast decision. "
+                "Return its exact procedure_id and a brief reason."
+            ),
+            HumanMessage(f"Decision request: {question}\n\nAvailable procedures:\n{_format_procedure_catalog(active_procedures)}"),
+        ])
+        chosen = procedure_by_id.get(choice.procedure_id, active_procedures[0])
+        allowed_tools = [name for name in chosen.get("tools", []) if name in tools_by_name]
+        if not allowed_tools:
+            allowed_tools = list(tools_by_name)
+        return {
+            "selected_procedure": {
+                "procedure_id": chosen["procedure_id"],
+                "name": chosen["name"],
+                "description": chosen.get("description", ""),
+                "tools": allowed_tools,
+                "instructions": chosen.get("instructions", ""),
+                "reason": choice.reason,
+            }
+        }
 
     def agent(state: AdvisorState) -> dict:
-        response = model_with_tools.invoke(state["messages"])
+        selected = state.get("selected_procedure")
+        messages = list(state["messages"])
+        if selected:
+            active_tools = [tools_by_name[name] for name in selected["tools"] if name in tools_by_name] or tools
+            if selected.get("instructions") and messages and isinstance(messages[0], SystemMessage):
+                messages[0] = SystemMessage(
+                    f"{messages[0].content}\n\nSelected procedure ({selected['name']}): {selected['instructions']}"
+                )
+        else:
+            active_tools = tools
+        response = model_for_tools(active_tools).invoke(messages)
         return {"messages": [response], "tool_rounds": state["tool_rounds"] + bool(response.tool_calls)}
 
     def route_after_agent(state: AdvisorState) -> str:
@@ -391,25 +490,50 @@ def build_advisor_graph(model: BaseChatModel, tools: list[BaseTool], checkpointe
         return {"suggestion": suggestion.model_dump()}
 
     builder = StateGraph(AdvisorState)
+    if active_procedures:
+        builder.add_node("select_procedure", select_procedure)
     builder.add_node("agent", agent)
     builder.add_node("tools", ToolNode(tools))
     builder.add_node("respond", respond)
-    builder.add_edge(START, "agent")
+    if active_procedures:
+        builder.add_edge(START, "select_procedure")
+        builder.add_edge("select_procedure", "agent")
+    else:
+        builder.add_edge(START, "agent")
     builder.add_conditional_edges("agent", route_after_agent, ["tools", "respond"])
     builder.add_edge("tools", "agent")
     builder.add_edge("respond", END)
     return builder.compile(checkpointer=checkpointer)
 
 
+def _refined_alpha(raw_alpha: float | None, recommendation: str, prompt: dict) -> float | None:
+    """Validate the suggested alpha and ensure it shifts by at least ±0.05 from the active adaptive alpha."""
+    if raw_alpha is not None and (not math.isfinite(raw_alpha) or not 0 < raw_alpha <= 1):
+        return None
+    clean_alpha = round(raw_alpha, 2) if raw_alpha is not None else None
+    current_alpha = prompt.get("agent_model", {}).get("alpha")
+    if current_alpha is None:
+        return clean_alpha
+    current_alpha = round(float(current_alpha), 2)
+    if clean_alpha is None or abs(clean_alpha - current_alpha) < 0.005:
+        delta = ALPHA_NUDGE_STEP if recommendation == "adjust" else -ALPHA_NUDGE_STEP
+        nudged = round(current_alpha + delta, 2)
+        if not 0.05 <= nudged <= 0.95:
+            nudged = round(current_alpha - delta, 2)
+        return nudged
+    return clean_alpha
+
+
 def _usable_suggestion(suggestion: dict, prompt: dict) -> dict:
     """Fill in the amount each recommendation publishes and reject amounts that can't be right.
 
-    Hold always publishes the current forecast. Adjust without an amount means the forecasting agent's.
+    Hold always publishes the current forecast, but preserves a valid alpha if the advisor suggests tuning
+    the model parameter. Adjust without an amount means the forecasting agent's.
     """
     published = float(prompt["published"])
-    alpha = suggestion.get("alpha")
+    clean_alpha = _refined_alpha(suggestion.get("alpha"), suggestion["recommendation"], prompt)
     if suggestion["recommendation"] == "hold":
-        return {**suggestion, "forecast": round(published), "alpha": None}
+        return {**suggestion, "forecast": round(published), "alpha": clean_alpha}
 
     forecast = suggestion.get("forecast")
     forecast = float(prompt["agent_forecast"]) if forecast is None else float(forecast)
@@ -417,8 +541,7 @@ def _usable_suggestion(suggestion: dict, prompt: dict) -> dict:
         raise AdvisorAnswerError("The suggested forecast must be a positive number.")
     if abs(forecast / published - 1) * 100 > MAX_CHANGE_PCT:
         raise AdvisorAnswerError(f"The suggested forecast is more than {MAX_CHANGE_PCT}% from the published one.")
-    valid_alpha = alpha is not None and math.isfinite(alpha) and 0 < alpha <= 1
-    return {**suggestion, "forecast": round(forecast), "alpha": round(alpha, 2) if valid_alpha else None}
+    return {**suggestion, "forecast": round(forecast), "alpha": clean_alpha}
 
 
 def run_advisor(
@@ -430,21 +553,23 @@ def run_advisor(
     read_weather: WeatherReader | None = None,
     checkpointer: BaseCheckpointSaver | None = None,
     run_info: dict | None = None,
+    procedures: list[dict] | None = None,
 ) -> dict:
     """Second opinion on the pending prompt: recommendation, forecast, alpha, confidence, rationale,
-    factors, and tools used. Raises AdvisorAnswerError if the model's amount can't be used.
+    factors, tools used, and the selected procedure (when procedures are supplied). Raises
+    AdvisorAnswerError if the model's amount can't be used.
 
     With a checkpointer, every step is saved under a new thread whose metadata holds `run_info` (plain values such
     as store_id and model) and the decision week. Its ID is returned as checkpoint_thread_id; None if not saved.
     """
     tools = make_advisor_tools(weekly, prompt, context, read_news, read_weather)
-    graph = build_advisor_graph(model, tools, checkpointer)
+    graph = build_advisor_graph(model, tools, checkpointer, procedures=procedures)
     trigger = TRIGGER_TEXT.get((prompt["kind"], prompt["reason"]), prompt["kind"])
     question = (
         f"The forecast for the week of {prompt['week_start']} is up for {trigger}. Should the planner Hold, "
         "or Adjust, and to what amount?"
     )
-    config = {"recursion_limit": 2 * MAX_TOOL_ROUNDS + 6}
+    config = {"recursion_limit": 2 * MAX_TOOL_ROUNDS + 8}
     thread_id = None
     if checkpointer is not None:
         info = run_info or {}
@@ -455,7 +580,12 @@ def run_advisor(
             **info, "decision_week": decision_week, "decision_week_start": prompt["week_start"], "trigger": trigger,
         }
     state = graph.invoke(
-        {"messages": [SystemMessage(SYSTEM_PROMPT), HumanMessage(question)], "tool_rounds": 0}, config
+        {
+            "messages": [SystemMessage(SYSTEM_PROMPT), HumanMessage(question)],
+            "tool_rounds": 0,
+            "selected_procedure": None,
+        },
+        config,
     )
     tools_used = sorted({
         call["name"] for message in state["messages"] if isinstance(message, AIMessage) for call in message.tool_calls
@@ -466,5 +596,6 @@ def run_advisor(
         **suggestion,
         "factors": suggestion["factors"][:MAX_FACTORS],
         "tools_used": tools_used,
+        "procedure_used": state.get("selected_procedure"),
         "checkpoint_thread_id": thread_id if saved else None,
     }

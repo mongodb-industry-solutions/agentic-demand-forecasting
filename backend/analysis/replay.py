@@ -285,7 +285,7 @@ def run_replay(
 
         # Advance the model for week i + 1 using only sales observed through week i (zero lookahead)
         if i < n - 1:
-            if alpha_override is not None:
+            if i >= e and alpha_override is not None:
                 next_level = alpha_override * actual[i] + (1 - alpha_override) * tracked[i]
                 tracked[i + 1] = next_level
                 if feedback_state is not None and agent_model is not None:

@@ -50,7 +50,8 @@ the comparison.
   - `GET /api/forecast/{store_id}`: stored baseline and agentic results merged with the store's weekly actuals.
   - `GET /api/consultant-sweep` and `/api/consultant-sweep/curve`: the consultant's RMSE across thresholds and jitter seeds.
   - `GET /api/replay`: the live demo. It is stateless: the browser sends the decisions made so far, and the backend replays from the start and returns only the weeks up to the next undecided prompt, so the browser never sees future weeks.
-  - `GET /api/replay/ai-suggestion`: the AI agent's second opinion on the pending decision. With `DATA_SOURCE=mongo` it also saves the run (see "Saved runs" below), the API's only write.
+  - `GET /api/replay/ai-suggestion`: the AI agent's second opinion on the pending decision. It first selects an advisor procedure document from the `procedures` collection (binding only that procedure's tools), then runs the tool loop. With `DATA_SOURCE=mongo` it saves the run to `advisor_checkpoints` and `advisor_checkpoint_writes` (the API's only write); with `DATA_SOURCE=files` it falls back to an in-memory session store.
+  - `GET /api/chatbot/runs`, `GET /api/chatbot/runs/{thread_id}`, and `POST /api/chatbot/message`: powers the bottom-right **Chatbot** pill on `/demo`, allowing users to inspect the latest advisor checkpoints, view the expandable step-by-step trace, and ask questions about the advisor's thinking process.
 - **Frontend:** Next.js with LeafyGreen UI and Recharts. The overview at `/` explains the difference
   between model recommendations and published forecasts, while `/demo` provides:
   - **Forecast dashboard:** store selector, line chart (actual, baseline, agentic, event marker), RMSE/MAPE cards and a table view.
@@ -231,15 +232,16 @@ uv run --group analysis python -m scripts.load_to_atlas             # upserts, s
 
 It writes four collections (aggregates for the selected stores only, never the daily CSV rows): `weekly_sales`, `stores`, `forecast_results`, `consultant_sweep`. `weekly_sales` includes each week's promotion and holiday days, which the AI agent's `get_promotions` and `get_holidays` read; documents loaded before these fields existed make those tools answer "not available" until you rerun the loader. It needs `MONGODB_URI` and `DATABASE_NAME` in `backend/.env` (a user that can write). The agent's checkpoints and `agent_memory` live in the same database.
 
-The synthetic news and weather the agents can query are checked in as JSON under `backend/data/synthetic/` and loaded the same way:
+The synthetic news, weather, and advisor procedure definitions are checked in as JSON under `backend/data/synthetic/` and loaded the same way:
 
 ```bash
 uv run --group analysis python -m scripts.load_context --dry-run   # validates, counts only
-uv run --group analysis python -m scripts.load_context             # replaces both collections, safe to rerun
+uv run --group analysis python -m scripts.load_context             # upserts all three collections, safe to rerun
 ```
 
 - `news`: one document per item and store (`store_id`, `published_at`, `category`, `headline`, `summary`, `distance_m` for the competitor).
 - `weather`: one document per store and demo week (`week_start`, `avg_temp_c`, `rain_days`, `condition`).
+- `procedures`: advisor procedure documents (`procedure_id`, `name`, `description`, `when_to_use`, `tools`, `instructions`, `enabled`) that let the LLM choose which tool set to bind for a decision.
 - Every document has `synthetic: true`. Only the competitor's opening month and distance are real (from `store.csv`).
 - The files have no `_id`: MongoDB assigns it, and each run deletes and re-inserts the collection. The script also creates the `{store_id, date}` indexes.
 - Before writing anything, the script checks every document against the stores' demo weeks:

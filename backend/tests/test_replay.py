@@ -267,21 +267,30 @@ def test_replay_endpoint_returns_feedback_metadata_and_accepts_prior_decisions(m
     json.dumps(result, allow_nan=False)
 
 
-def scripted_model(turns, suggestion):
+def scripted_model(turns, suggestion, procedure_choice=None):
     """A chat model that replays scripted agent turns, then returns a fixed structured suggestion."""
     from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
     from langchain_core.runnables import RunnableLambda
 
     class ScriptedChatModel(GenericFakeChatModel):
         answer: dict
+        procedure_answer: dict
+        bound_tool_names: list[list[str]] = []
 
         def bind_tools(self, tools, **kwargs):
+            self.bound_tool_names.append([t.name for t in tools])
             return self
 
         def with_structured_output(self, schema, **kwargs):
+            if schema.__name__ == "ProcedureSelection":
+                return RunnableLambda(lambda _messages: schema(**self.procedure_answer))
             return RunnableLambda(lambda _messages: schema(**self.answer))
 
-    return ScriptedChatModel(messages=iter(turns), answer=suggestion)
+    return ScriptedChatModel(
+        messages=iter(turns),
+        answer=suggestion,
+        procedure_answer=procedure_choice or {"procedure_id": "demand_shift_review", "reason": "Weekly review."},
+    )
 
 
 def tool_call(name, args, number=0):
@@ -480,13 +489,91 @@ def test_advisor_amount_defaults_to_the_agents_forecast_and_rejects_implausible_
         return run_advisor(scripted_model([AIMessage(content="Done.")], answer), series, pending)
 
     held = ask(recommendation="hold", forecast=1.0, alpha=0.5)
-    assert (held["forecast"], held["alpha"]) == (round(published), None)
+    assert (held["forecast"], held["alpha"]) == (round(published), 0.5)
+    assert ask(recommendation="hold", forecast=1.0, alpha=3.0)["alpha"] is None
     assert ask(recommendation="adjust")["forecast"] == round(pending["agent_forecast"])
     custom = ask(recommendation="adjust", forecast=0.9 * published, alpha=0.6)
     assert (custom["forecast"], custom["alpha"]) == (round(0.9 * published), 0.6)
     assert ask(recommendation="adjust", forecast=0.9 * published, alpha=3.0)["alpha"] is None
     with pytest.raises(AdvisorAnswerError):
         ask(recommendation="adjust", forecast=3 * published)
+
+
+def test_alpha_override_updates_model_without_requiring_forecast_change():
+    from fastapi import HTTPException
+
+    from api.replay import parse_decisions
+
+    parsed = parse_decisions("13:h@80,16:c45000@50,20:a@100")
+    assert parsed == {
+        13: {"action": "hold", "alpha": 0.8},
+        16: {"action": "custom", "forecast": 45000.0, "alpha": 0.5},
+        20: {"action": "adjust", "alpha": 1.0},
+    }
+    for bad in ("13:h@0", "13:h@101", "13:h@abc"):
+        with pytest.raises(HTTPException) as err:
+            parse_decisions(bad)
+        assert err.value.status_code == 422
+
+    series = make_series()
+    baseline_run = run(series, decide=lambda _w, _p: "hold", adaptive_alpha=True)
+    override_run = run(
+        series,
+        decide=lambda w, _p: {"action": "hold", "alpha": 0.85} if w == 13 else "hold",
+        adaptive_alpha=True,
+    )
+    # Parameter-only override keeps the published forecast held, updates only the agentic model, and never touches manual/static lines
+    assert override_run["rows"][13]["assisted"] == baseline_run["rows"][13]["assisted"]
+    assert override_run["rows"][13]["assisted_decision"]["alpha"] == 0.85
+    assert override_run["rows"][14]["agent_model"]["alpha"] == 0.85
+    assert override_run["rows"][14]["agent_model"]["reason"] == "manual_override"
+    assert override_run["rows"][14]["agent"] != baseline_run["rows"][14]["agent"]
+    assert [r["alone"] for r in override_run["rows"]] == [r["alone"] for r in baseline_run["rows"]]
+    assert [r["fixed"] for r in override_run["rows"]] == [r["fixed"] for r in baseline_run["rows"]]
+
+
+def test_advisor_refines_alpha_instead_of_echoing_current_alpha():
+    from langchain_core.messages import AIMessage
+
+    from agentic.advisor import make_advisor_tools, run_advisor
+    from analysis.replay import forecast_model_context
+
+    series = make_series()
+    pending = run(series, decide=lambda w, p: None if w >= 16 else p["rule_advice"], adaptive_alpha=True)["pending"]
+    current_alpha = round(float(pending["agent_model"]["alpha"]), 2)
+
+    context = forecast_model_context(series, make_event(series), pre_weeks=TEST_PRE_WEEKS)
+    tools = {t.name: t for t in make_advisor_tools(series, pending, context)}
+    compared = tools["compare_alphas"].invoke({})
+    candidate_alphas = {c["alpha"] for c in compared["candidates"]}
+    assert round(current_alpha + 0.05, 2) in candidate_alphas or round(current_alpha - 0.05, 2) in candidate_alphas
+
+    # Echoing current alpha on adjust refines by ±0.05; echoing or omitting alpha on hold stays a pure Hold
+    adj = run_advisor(
+        scripted_model(
+            [AIMessage(content="Done.")],
+            {"recommendation": "adjust", "confidence": "high", "rationale": "Shift.", "factors": [], "alpha": current_alpha},
+        ),
+        series, pending,
+    )
+    hld_pure = run_advisor(
+        scripted_model(
+            [AIMessage(content="Done.")],
+            {"recommendation": "hold", "confidence": "medium", "rationale": "Steady.", "factors": [], "alpha": current_alpha},
+        ),
+        series, pending,
+    )
+    tuned_alpha = round(max(0.05, current_alpha - 0.05), 2) if current_alpha > 0.1 else round(current_alpha + 0.05, 2)
+    hld_tune = run_advisor(
+        scripted_model(
+            [AIMessage(content="Done.")],
+            {"recommendation": "hold", "confidence": "medium", "rationale": "Smooth.", "factors": [], "alpha": tuned_alpha},
+        ),
+        series, pending,
+    )
+    assert adj["alpha"] != current_alpha and abs(adj["alpha"] - current_alpha) == pytest.approx(0.05)
+    assert hld_pure["alpha"] is None
+    assert hld_tune["alpha"] == tuned_alpha
 
 
 def test_ai_suggestion_endpoint_needs_llm_settings_and_reviews_the_pending_decision(monkeypatch):

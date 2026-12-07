@@ -32,6 +32,15 @@ from db.mdb import MongoDBConnector
 SYNTHETIC_DIR = DEFAULT_DATA_DIR.parent / "synthetic"
 NEWS_CATEGORIES = {"competitor", "local_event", "local_business", "roadworks", "chain", "store_ops"}
 WEATHER_CONDITIONS = {"typical", "heatwave", "cold_snap", "storm", "heavy_rain"}
+ADVISOR_TOOLS = {
+    "get_rules_agent_assessment",
+    "get_sales_history",
+    "get_promotions",
+    "get_holidays",
+    "get_news",
+    "get_weather",
+    "compare_alphas",
+}
 # News leaves the conclusions to the agent: no performance figures or talk of sales
 FORBIDDEN_NEWS_TEXT = re.compile(r"%|\bpercent\b|\bsales\b|\brevenue\b|\bturnover\b|\bfootfall\b", re.IGNORECASE)
 # Before the opening week, no item may give the competitor away
@@ -39,10 +48,12 @@ COMPETITOR_WORDS = re.compile(r"\b(drugstores?|competitors?|rivals?|chemists?|ph
 INDEXES = {
     names.NEWS: [("store_id", 1), ("published_at", -1)],
     names.WEATHER: [("store_id", 1), ("week_start", -1)],
+    names.PROCEDURES: [("procedure_id", 1)],
 }
 UPSERT_KEYS = {
     names.NEWS: ("store_id", "published_at", "category", "headline"),
     names.WEATHER: ("store_id", "week_start"),
+    names.PROCEDURES: ("procedure_id",),
 }
 
 
@@ -84,6 +95,15 @@ WEATHER_FIELDS = {
     "rain_days": lambda v: _is_int(v) and 0 <= v <= 7,
     "condition": lambda v: isinstance(v, str) and v in WEATHER_CONDITIONS,
     "synthetic": lambda v: v is True,
+}
+PROCEDURE_FIELDS = {
+    "procedure_id": _is_text,
+    "name": _is_text,
+    "description": _is_text,
+    "when_to_use": _is_text,
+    "tools": lambda v: isinstance(v, list) and len(v) > 0 and all(isinstance(t, str) and t in ADVISOR_TOOLS for t in v),
+    "instructions": _is_text,
+    "enabled": lambda v: isinstance(v, bool),
 }
 
 
@@ -211,6 +231,29 @@ def validate_weather(docs: list, windows: dict[int, Window]) -> list[str]:
     return errors
 
 
+def validate_procedures(docs: list) -> list[str]:
+    """Problems with advisor procedure definitions; at least one enabled procedure is required."""
+    errors, seen_ids = [], set()
+    enabled_count = 0
+    for i, doc in enumerate(docs):
+        where = f"procedures[{i}]"
+        problems = _field_errors(doc, PROCEDURE_FIELDS, {}, where)
+        if problems:
+            errors += problems
+            continue
+        procedure_id = doc["procedure_id"]
+        if procedure_id in seen_ids:
+            errors.append(f"{where}: duplicate procedure_id {procedure_id!r}")
+        seen_ids.add(procedure_id)
+        if len(set(doc["tools"])) != len(doc["tools"]):
+            errors.append(f"{where}: tools list contains duplicates")
+        if doc["enabled"]:
+            enabled_count += 1
+    if enabled_count == 0:
+        errors.append("procedures: at least one enabled procedure is required")
+    return errors
+
+
 def to_documents(docs: list[dict], date_field: str) -> list[dict]:
     """Copies ready to insert, with the ISO date stored as a BSON date so range queries work."""
     return [{**doc, date_field: datetime.combine(date.fromisoformat(doc[date_field]), time())} for doc in docs]
@@ -241,16 +284,22 @@ def main() -> None:
     args = parser.parse_args()
 
     news, weather = read_json(SYNTHETIC_DIR / "news.json"), read_json(SYNTHETIC_DIR / "weather.json")
+    procedures = read_json(SYNTHETIC_DIR / "procedures.json")
     store_ids = {doc.get("store_id") for doc in news + weather if isinstance(doc, dict) and _is_int(doc.get("store_id"))}
     windows = store_windows(args.data_dir, store_ids)
-    errors = validate_news(news, windows) + validate_weather(weather, windows)
+    errors = validate_news(news, windows) + validate_weather(weather, windows) + validate_procedures(procedures)
     if errors:
         raise SystemExit("Nothing was loaded. Fix these first:\n  " + "\n  ".join(errors))
 
-    documents = {names.NEWS: to_documents(news, "published_at"), names.WEATHER: to_documents(weather, "week_start")}
+    documents = {
+        names.NEWS: to_documents(news, "published_at"),
+        names.WEATHER: to_documents(weather, "week_start"),
+        names.PROCEDURES: [dict(doc) for doc in procedures],
+    }
     if args.dry_run:
         for collection, docs in documents.items():
-            print(f"[dry run] {collection}: {len(docs)} documents for stores {sorted(windows)}, all valid")
+            scope = f" for stores {sorted(windows)}" if collection != names.PROCEDURES else ""
+            print(f"[dry run] {collection}: {len(docs)} documents{scope}, all valid")
         return
 
     if not (os.getenv("MONGODB_URI") and os.getenv("DATABASE_NAME")):  # db.mdb already loaded backend/.env

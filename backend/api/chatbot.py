@@ -42,7 +42,10 @@ def get_advisor_runs(
     store_id: int | None = Query(None, ge=1),
 ):
     """Latest saved advisor runs from advisor_checkpoints (or local in-memory fallback), newest first."""
-    from agentic.checkpoint_reader import list_recent_runs
+    try:
+        from agentic.checkpoint_reader import list_recent_runs
+    except ImportError as exc:
+        raise HTTPException(503, "The chatbot needs the agentic dependency group (LangGraph).") from exc
 
     saver, source = _get_store()
     try:

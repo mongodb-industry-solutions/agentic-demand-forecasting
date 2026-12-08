@@ -11,42 +11,80 @@ env:
   # AWS region for IRSA (no credentials needed)
   AWS_REGION: us-east-1
   # Backend API URL for frontend to connect to backend health check
-  BACKEND_URL: http://<service-name>:80 # or http://localhost:8000 if multicontainer pod is setup and backend is running on 8000
+  BACKEND_URL: http://localhost:8000 # or http://localhost:8000 if multicontainer pod is setup and backend is running on 8000
+  DATABASE_NAME: "agentic_demand_forecasting"
+  ORIGINS: http://localhost:3000
+
+
 
 ## Single Pod Containers
-envSecrets:
-  # MongoDB Configuration
-  MONGODB_URI: <secret-group>
-  DATABASE_NAME: <secret-group>
-  VOYAGE_API_KEY: <secret-group>
-  # Bedrock Inference Profiles (see cloud-cost-tracking.md)
-  CHATCOMPLETIONS_MODEL_ID: <secret-group>
-  EMBEDDINGS_MODEL_ID: <secret-group>
+# envSecrets:
+#   # MongoDB Configuration
+#   MONGODB_URI: <secret-group>
+#   DATABASE_NAME: <secret-group>
+#   VOYAGE_API_KEY: <secret-group>
+#   # Bedrock Inference Profiles (see cloud-cost-tracking.md)
+#   CHATCOMPLETIONS_MODEL_ID: <secret-group>
+#   EMBEDDINGS_MODEL_ID: <secret-group>
 
 ## should be used in case of multi-pod container i.e: both frontend and backend in one pod
-# sidecarContainers:
-#   - name: backend
-#     image: 275662791714.dkr.ecr.us-east-1.amazonaws.com/kanopy-session-backend:latest
-#     env:
-#       # MongoDB connection (from Kubernetes secret)
-#       - name: MONGODB_URI
-#         valueFrom:
-#           secretKeyRef:
-#             name: session-temp-kanopy
-#             key: MONGODB_URI
+sidecarContainers:
+  - name: backend
+    image: 275662791714.dkr.ecr.us-east-1.amazonaws.com/kanopy-session-backend:latest
+    ports:
+      - containerPort: 8000
+        name: backend
+    env:
+      - name: DATA_SOURCE
+        value: "mongo"
+      - name: APP_NAME
+        value: "agentic-demand-forecasting"
+      - name: MONGODB_URI
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: MONGODB_URI
+      - name: VOYAGE_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: VOYAGE_API_KEY
+      - name: DATABASE_NAME
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: DATABASE_NAME
+      - name: LLM_PROVIDER
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: LLM_PROVIDER
+      - name: LLM_MODEL
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: LLM_MODEL
+      - name: LLM_GATEWAY
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: LLM_GATEWAY
+      - name: GROVE_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: GROVE_API_KEY
+      - name: AI_GATEWAY_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: AI_GATEWAY_API_KEY
+      - name: AI_GATEWAY_ANTHROPIC_BASE_URL
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: AI_GATEWAY_ANTHROPIC_BASE_URL
 
-#       - name: DATABASE_NAME
-#         valueFrom:
-#           secretKeyRef:
-#             name: session-temp-kanopy
-#             key: DATABASE_NAME
-
-#       # Voyage AI API Key (embeddings)
-#       - name: VOYAGE_API_KEY
-#         valueFrom:
-#           secretKeyRef:
-#             name: session-temp-kanopy
-#             key: VOYAGE_API_KEY
 
 ## ----------------------------- Cloud Specific Configurations (For AWS only line 42 to 46 needed)-----------------------------
 

@@ -9,7 +9,7 @@ export const BUILD_STATUS = {
 };
 
 export const BUILD_STATUS_LABELS = {
-  [BUILD_STATUS.DEMO]: "In the demo",
+  [BUILD_STATUS.DEMO]: "Built",
   [BUILD_STATUS.PARTIAL]: "Partly built",
   [BUILD_STATUS.NEXT]: "Next",
 };
@@ -40,8 +40,8 @@ export const HOW_IT_WORKS = {
     {
       title: "New data arrives",
       body: "A week of sales or a store event lands in MongoDB.",
-      status: BUILD_STATUS.PARTIAL,
-      note: "The demo replays weekly sales. Change-stream triggers are next.",
+      status: BUILD_STATUS.DEMO,
+      note: "Weekly sales, local news, weather, and agent procedures are stored in MongoDB.",
     },
     {
       title: "The agent checks the published forecast",
@@ -57,8 +57,8 @@ export const HOW_IT_WORKS = {
     {
       title: "The planner decides",
       body: "Adjust publishes the recommendation, or Hold keeps the current official forecast.",
-      status: BUILD_STATUS.PARTIAL,
-      note: "Storing decisions in MongoDB is next.",
+      status: BUILD_STATUS.DEMO,
+      note: "Planners can also ask the AI Agent for a second opinion and tune reaction speed (alpha).",
     },
   ],
 };
@@ -69,25 +69,15 @@ export const TECHNOLOGIES = {
   items: [
     {
       title: "MongoDB documents",
-      body: "Keep weekly sales, store profiles, and events together, even when each source has a different shape.",
-      status: BUILD_STATUS.PARTIAL,
-      note: "Weekly sales, store data, and forecast results load into MongoDB today.",
+      body: "Keep weekly sales, store profiles, local events, and agent procedures together, even when each source has a different shape.",
+      status: BUILD_STATUS.DEMO,
+      note: "Weekly sales, store metadata, simulated news and weather, forecast results, and advisor procedures live in MongoDB.",
     },
     {
       title: "LangGraph with MongoDB checkpoints",
       body: "Runs the agent's steps and saves each one so it can be reviewed.",
-      status: BUILD_STATUS.PARTIAL,
-      note: "The live agent's weekly tuning runs on LangGraph. The offline pipeline saves its steps to MongoDB; saving live alerts and decisions is next.",
-    },
-    {
-      title: "MongoDB change streams",
-      body: "Start a check as soon as new sales or events arrive, instead of waiting for a scheduled job.",
-      status: BUILD_STATUS.NEXT,
-    },
-    {
-      title: "Atlas Vector Search",
-      body: "Find similar past situations to support an alarm.",
-      status: BUILD_STATUS.NEXT,
+      status: BUILD_STATUS.DEMO,
+      note: "The adaptive model and AI Advisor run on LangGraph; advisor checkpoints are saved in MongoDB to power the Chatbot and decision trace.",
     },
   ],
 };

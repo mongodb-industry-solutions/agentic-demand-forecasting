@@ -66,16 +66,6 @@ sidecarContainers:
           secretKeyRef:
             name: agentic-demand-forecasting-secrets
             key: GROVE_API_KEY
-      - name: GROVE_OPENAI_BASE_URL
-        valueFrom:
-          secretKeyRef:
-            name: agentic-demand-forecasting-secrets
-            key: GROVE_OPENAI_BASE_URL
-      - name: GROVE_ANTHROPIC_BASE_URL
-        valueFrom:
-          secretKeyRef:
-            name: agentic-demand-forecasting-secrets
-            key: GROVE_ANTHROPIC_BASE_URL
       - name: AI_GATEWAY_API_KEY
         valueFrom:
           secretKeyRef:

@@ -84,7 +84,7 @@ def message_text(content: Any) -> str:
         if isinstance(block, str):
             parts.append(block)
         elif isinstance(block, dict):
-            text = block.get("text") or block.get("thinking")
+            text = block.get("text")
             if isinstance(text, str) and text.strip():
                 parts.append(text.strip())
     return "\n".join(parts).strip()

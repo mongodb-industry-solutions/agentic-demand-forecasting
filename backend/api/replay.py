@@ -14,38 +14,52 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
-from api.data_source import mongo_database, read_news, read_results, read_weather, weekly_actuals
+from api.data_source import mongo_database, read_news, read_procedures, read_results, read_weather, weekly_actuals
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/replay", tags=["replay"])
 
 MAX_THRESHOLD_PCT = 100.0
 MAX_SEED = 10_000
-DECISION_ITEM = r"\d{1,3}:(?:[ah]|c\d{1,9})"
+DECISION_ITEM = r"\d{1,3}:(?:[ah]|c\d{1,9})(?:@(?:100|[1-9]\d?))?"
 DECISIONS_PATTERN = re.compile(rf"^{DECISION_ITEM}(,{DECISION_ITEM}){{0,99}}$")
-MAX_DECISIONS_LENGTH = 1500  # 100 decisions, each up to "999:c999999999"
+MAX_DECISIONS_LENGTH = 2000  # 100 decisions, each up to "999:c999999999@100"
 ACTION_BY_CODE = {"a": "adjust", "h": "hold"}
 
 
 def parse_decisions(raw: str) -> dict[int, str | dict]:
-    """Parse "16:a,20:h,24:c45000" into {16: "adjust", 20: "hold", 24: {"action": "custom", "forecast": 45000.0}}.
+    """Parse "16:a,20:h@70,24:c45000@50" into per-week choices.
 
-    Empty means no decisions yet. `c` publishes a set forecast amount (a whole number of sales units).
+    Empty means no decisions yet. `c` publishes a set forecast amount (whole sales units), and an optional
+    `@<pct>` (1..100) overrides the forecasting model's alpha parameter (0.01..1.00) from that week onward.
     """
     if not raw:
         return {}
     if not DECISIONS_PATTERN.match(raw):
         raise HTTPException(
-            422, "decisions must look like '16:a,20:h,24:c45000' (a = adjust, h = hold, c = set a forecast)."
+            422,
+            "decisions must look like '16:a,20:h@70,24:c45000@50' (a = adjust, h = hold, c = set forecast, @ = alpha %).",
         )
     pairs = [item.split(":") for item in raw.split(",")]
-    decisions = {
-        int(week): {"action": "custom", "forecast": float(code[1:])} if code.startswith("c") else ACTION_BY_CODE[code]
-        for week, code in pairs
-    }
+    decisions: dict[int, str | dict] = {}
+    for week_str, code in pairs:
+        if "@" in code:
+            action_code, alpha_str = code.split("@", 1)
+            alpha_val = round(int(alpha_str) / 100, 2)
+        else:
+            action_code, alpha_val = code, None
+        if action_code.startswith("c"):
+            choice: str | dict = {"action": "custom", "forecast": float(action_code[1:])}
+            if alpha_val is not None:
+                choice["alpha"] = alpha_val
+        elif alpha_val is not None:
+            choice = {"action": ACTION_BY_CODE[action_code], "alpha": alpha_val}
+        else:
+            choice = ACTION_BY_CODE[action_code]
+        decisions[int(week_str)] = choice
     if len(decisions) != len(pairs):
         raise HTTPException(422, "decisions repeat a week.")
-    if any(isinstance(d, dict) and d["forecast"] <= 0 for d in decisions.values()):
+    if any(isinstance(d, dict) and "forecast" in d and d["forecast"] <= 0 for d in decisions.values()):
         raise HTTPException(422, "a set forecast must be positive.")
     return decisions
 
@@ -119,7 +133,8 @@ def get_ai_suggestion(
 ):
     """The LLM advisor's second opinion on the pending decision: Adjust or Hold, the amount, and its reasons."""
     try:
-        from agentic.advisor import AdvisorAnswerError, build_advisor_checkpointer, run_advisor
+        from agentic.advisor import AdvisorAnswerError, run_advisor
+        from agentic.checkpoint_reader import resolve_advisor_checkpointer
         from agentic.llm import LLMNotConfiguredError, build_chat_model
         from analysis.replay import forecast_model_context
     except ImportError as exc:
@@ -135,15 +150,15 @@ def get_ai_suggestion(
         raise HTTPException(409, "There is no pending decision to review.")
     # The model's starting level and event week stay server-side; the browser never receives them
     context = forecast_model_context(store_weekly[["WeekStart", "Sales", "OpenDays"]], event)
-    # With DATA_SOURCE=mongo, each run's steps are saved to the advisor checkpoint collections
-    database = mongo_database()
-    checkpointer = build_advisor_checkpointer(database.client, database.name) if database is not None else None
+    # With DATA_SOURCE=mongo, runs save to advisor_checkpoints; locally, fall back to the session memory saver
+    checkpointer, _ = resolve_advisor_checkpointer(mongo_database())
+    procedures = read_procedures()
     run_info = {"store_id": store_id, "model": os.environ["LLM_MODEL"], "forecast_mode": forecast_mode, "decisions": decisions}
     try:
         suggestion = run_advisor(
             model, store_weekly, pending, context,
             read_news=partial(read_news, store_id), read_weather=partial(read_weather, store_id),
-            checkpointer=checkpointer, run_info=run_info,
+            checkpointer=checkpointer, run_info=run_info, procedures=procedures,
         )
     except AdvisorAnswerError as exc:
         logger.warning("Unusable AI suggestion for store %s, week %s: %s", store_id, pending["week_index"], exc)

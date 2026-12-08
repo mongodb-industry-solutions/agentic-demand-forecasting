@@ -88,7 +88,7 @@ export default function DecisionPrompt({ prompt, rows, isBusy, onDecide, onAutop
             {theme.badgeLabel}
           </span>
           <h3 className="font-semibold" style={{ color: TEXT_PRIMARY }}>
-            Your call: publish the forecast for {formatDate(prompt.week_start)}
+            Your call: publish the forecast for {formatDate(prompt.week_start)} (Week {prompt.week_index + 1})
           </h3>
         </div>
         <span className="text-xs font-medium" style={{ color: palette.purple.dark2 }}>
@@ -121,9 +121,11 @@ export default function DecisionPrompt({ prompt, rows, isBusy, onDecide, onAutop
         </li>
         {model && (
           <li>
-            {model.reason === "recent_error"
-              ? `The agent is reacting to recent sales ${describeReactionSpeed(model.alpha, model.base_alpha)} (alpha ${model.alpha.toFixed(2)} vs. the store's ${model.base_alpha.toFixed(2)}), because that missed least over the last ${model.scored_weeks} weeks.`
-              : `The agent reacts to recent sales at the store's usual speed (alpha ${model.base_alpha.toFixed(2)}) until it has enough weeks to compare.`}
+            {model.reason === "manual_override"
+              ? `The model's reaction speed is set to alpha ${model.alpha.toFixed(2)} (override from the store's ${model.base_alpha.toFixed(2)}).`
+              : model.reason === "recent_error"
+                ? `The agent is reacting to recent sales ${describeReactionSpeed(model.alpha, model.base_alpha)} (alpha ${model.alpha.toFixed(2)} vs. the store's ${model.base_alpha.toFixed(2)}), because that missed least over the last ${model.scored_weeks} weeks.`
+                : `The agent reacts to recent sales at the store's usual speed (alpha ${model.base_alpha.toFixed(2)}) until it has enough weeks to compare.`}
           </li>
         )}
       </ul>

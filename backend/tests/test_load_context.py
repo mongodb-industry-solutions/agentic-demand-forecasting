@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from scripts.load_context import Window, upsert_documents, validate_news, validate_weather
+from scripts.load_context import Window, upsert_documents, validate_news, validate_procedures, validate_weather
 
 WINDOW = Window(
     weeks=[date(2013, 1, 7) + timedelta(weeks=n) for n in range(45)], event_week=12, opening=date(2013, 4, 1),
@@ -87,3 +87,27 @@ def test_upsert_documents_replaces_matching_records_without_deleting_collection(
     ]
     assert all(operation._upsert for operation in operations)
     assert [operation._doc for operation in operations] == docs
+
+
+def test_validate_procedures_checks_tool_names_uniqueness_and_enabled():
+    valid = [
+        {
+            "procedure_id": "demand_shift_review",
+            "name": "Demand Shift Review",
+            "description": "Review a store forecast shift.",
+            "when_to_use": "Use on weekly reviews and alarms.",
+            "tools": ["get_rules_agent_assessment", "get_sales_history"],
+            "instructions": "Check assessment then sales.",
+            "enabled": True,
+        }
+    ]
+    assert validate_procedures(valid) == []
+
+    bad_tool = [{**valid[0], "tools": ["not_a_real_tool"]}]
+    assert any("invalid tools" in err for err in validate_procedures(bad_tool))
+
+    disabled = [{**valid[0], "enabled": False}]
+    assert any("at least one enabled procedure" in err for err in validate_procedures(disabled))
+
+    duplicate = [valid[0], valid[0]]
+    assert any("duplicate procedure_id" in err for err in validate_procedures(duplicate))

@@ -69,7 +69,9 @@ export default function WeeklyLoop({ loop, isRunning }) {
       style={{ border: `1px solid ${GRID_COLOR}` }}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold">{loop ? `This week: ${formatDate(loop.weekStart)}` : "What happens each week"}</h3>
+        <h3 className="text-sm font-semibold">
+          {loop ? `This week: ${formatDate(loop.weekStart)} (Week ${loop.weekNumber})` : "What happens each week"}
+        </h3>
         <span className="text-xs" style={{ color: TEXT_SECONDARY }}>
           Details are recorded in the weekly log.
         </span>

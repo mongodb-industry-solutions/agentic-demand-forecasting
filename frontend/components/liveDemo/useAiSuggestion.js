@@ -14,7 +14,7 @@ const IDLE = { status: "idle", suggestion: null, error: null };
  * @returns `{ status, suggestion, error, handleAsk }` with status "idle" | "loading" | "ready" | "error"
  */
 export const useAiSuggestion = ({ storeId, decisions, threshold, seed, metric, pending }) => {
-  const decisionsKey = decisions.map((d) => `${d.week}:${d.action}:${d.forecast ?? ""}`).join(",");
+  const decisionsKey = decisions.map((d) => `${d.week}:${d.action}:${d.forecast ?? ""}:${d.alpha ?? ""}`).join(",");
   const key = pending ? [storeId, threshold, seed, metric, decisionsKey, pending.week_index].join("|") : null;
   const [result, setResult] = useState({ key: null, ...IDLE });
   const latestKey = useRef(key);

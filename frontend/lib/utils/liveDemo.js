@@ -23,9 +23,10 @@ export const formatSignedPercent = (value) => {
  * Short label for a planner's decision, e.g. "Adjust", "Hold" or "Set to 45,000".
  * @param decision `{ action, published }` where action is "adjust" | "hold" | "custom"
  */
-export const formatDecision = ({ action, published }) => {
-  if (action === "custom") return `Set to ${formatSales(published)}`;
-  return action === "adjust" ? "Adjust" : "Hold";
+export const formatDecision = ({ action, published, alpha }) => {
+  const base =
+    action === "custom" ? `Set to ${formatSales(published)}` : action === "adjust" ? "Adjust" : "Hold";
+  return alpha != null ? `${base} (α → ${alpha.toFixed(2)})` : base;
 };
 
 /**
@@ -135,7 +136,8 @@ const describeDecision = (next) => {
       : "Make your call in the decision panel.";
   }
   const when = next.kind === "review" ? " at the monthly review" : "";
-  return `${DECIDED_TEXT[next.action]} ${formatSales(next.published)}${when}.`;
+  const param = next.alpha != null ? ` and set model alpha to ${next.alpha.toFixed(2)}` : "";
+  return `${DECIDED_TEXT[next.action]} ${formatSales(next.published)}${param}${when}.`;
 };
 
 /**
@@ -172,6 +174,7 @@ export const buildWeekLoop = (rows, revealed, pending, phase, isComplete) => {
 
   return {
     weekStart: rows[revealed - 1].week_start,
+    weekNumber: (rows[revealed - 1].week_index ?? revealed - 1) + 1,
     activeStep: isComplete ? null : sequence[position],
     steps: HOW_IT_WORKS.steps.map((step, index) => ({ title: step.title, state: getState(index) })),
   };

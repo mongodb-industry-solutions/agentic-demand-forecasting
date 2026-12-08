@@ -53,6 +53,10 @@ def print_run(saver, thread_id: str) -> None:
         if key in saved.metadata:
             print(f"  {key}: {saved.metadata[key]}")
     values = saved.checkpoint["channel_values"]
+    if proc := values.get("selected_procedure"):
+        print(f"\nPROCEDURE: {proc.get('name')} ({proc.get('procedure_id')}) — tools: {', '.join(proc.get('tools', []))}")
+        if proc.get("reason"):
+            print(f"  reason: {proc['reason']}")
     for message in values.get("messages", []):
         if isinstance(message, SystemMessage):
             print(f"\nSYSTEM PROMPT: {_shorten(message.content, 160)}")

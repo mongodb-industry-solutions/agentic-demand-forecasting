@@ -18,7 +18,7 @@ ADVISOR_CHECKPOINT_COLLECTION and ADVISOR_CHECKPOINT_WRITES_COLLECTION, apart fr
 import logging
 import math
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
 
@@ -390,7 +390,42 @@ class BestEffortWrites:
 
 
 class BestEffortMongoDBSaver(BestEffortWrites, MongoDBSaver):
-    """MongoDBSaver whose refused writes don't fail the run."""
+    """MongoDBSaver whose refused writes don't fail the run and that stamps `created_at` (UTC Date)
+    on every saved checkpoint and write document so a TTL index can be managed in MongoDB/Compass."""
+
+    def put(self, config, checkpoint, metadata, new_versions):
+        saved = super().put(config, checkpoint, metadata, new_versions)
+        if not self.failed:
+            try:
+                configurable = saved["configurable"]
+                self.checkpoint_collection.update_one(
+                    {
+                        "thread_id": configurable["thread_id"],
+                        "checkpoint_ns": configurable["checkpoint_ns"],
+                        "checkpoint_id": configurable["checkpoint_id"],
+                    },
+                    {"$set": {"created_at": datetime.now(tz=UTC)}},
+                )
+            except PyMongoError as exc:
+                self._give_up(exc)
+        return saved
+
+    def put_writes(self, config, writes, task_id, task_path=""):
+        super().put_writes(config, writes, task_id, task_path)
+        if not self.failed and writes:
+            try:
+                configurable = config["configurable"]
+                self.writes_collection.update_many(
+                    {
+                        "thread_id": configurable["thread_id"],
+                        "checkpoint_ns": configurable.get("checkpoint_ns", ""),
+                        "checkpoint_id": configurable["checkpoint_id"],
+                        "task_id": task_id,
+                    },
+                    {"$set": {"created_at": datetime.now(tz=UTC)}},
+                )
+            except PyMongoError as exc:
+                self._give_up(exc)
 
 
 def build_advisor_checkpointer(client: MongoClient, db_name: str) -> BaseCheckpointSaver | None:

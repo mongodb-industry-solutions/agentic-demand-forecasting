@@ -131,3 +131,55 @@ def test_chatbot_reads_checkpoint_trace_and_api_endpoints_work(monkeypatch):
     assert reply["tools_used"] == ["get_advisor_run_trace"]
     assert reply["thread_ids_used"] == [thread_id]
     assert reply["source"] == "memory"
+
+
+def test_message_text_excludes_private_thinking_blocks():
+    from agentic.checkpoint_reader import message_text
+
+    blocks = [
+        {"type": "thinking", "thinking": "Internal chain-of-thought that should stay hidden."},
+        {"type": "text", "text": "Visible answer."},
+    ]
+    assert message_text(blocks) == "Visible answer."
+
+
+def test_best_effort_mongodb_saver_stamps_created_at_on_checkpoints_and_writes(monkeypatch):
+    from datetime import UTC, datetime
+
+    from langgraph.checkpoint.mongodb import MongoDBSaver
+
+    from agentic.advisor import BestEffortMongoDBSaver
+
+    checkpoint_updates, write_updates = [], []
+
+    class FakeCollection:
+        def __init__(self, log):
+            self.log = log
+
+        def update_one(self, query, update, **_kwargs):
+            self.log.append((query, update))
+
+        def update_many(self, query, update, **_kwargs):
+            self.log.append((query, update))
+
+    saver = object.__new__(BestEffortMongoDBSaver)
+    saver.failed = False
+    saver.checkpoint_collection = FakeCollection(checkpoint_updates)
+    saver.writes_collection = FakeCollection(write_updates)
+
+    config = {"configurable": {"thread_id": "advisor-882-week10-abc", "checkpoint_ns": "", "checkpoint_id": "cp-1"}}
+    monkeypatch.setattr(MongoDBSaver, "put", lambda _self, *_args: config)
+    monkeypatch.setattr(MongoDBSaver, "put_writes", lambda _self, *_args: None)
+
+    saver.put(config, {"id": "cp-1"}, {}, {})
+    saver.put_writes(config, [("messages", [])], task_id="task-1")
+
+    assert len(checkpoint_updates) == 1
+    assert checkpoint_updates[0][0] == {"thread_id": "advisor-882-week10-abc", "checkpoint_ns": "", "checkpoint_id": "cp-1"}
+    cp_ts = checkpoint_updates[0][1]["$set"]["created_at"]
+    assert isinstance(cp_ts, datetime) and cp_ts.tzinfo == UTC
+
+    assert len(write_updates) == 1
+    assert write_updates[0][0]["task_id"] == "task-1"
+    wr_ts = write_updates[0][1]["$set"]["created_at"]
+    assert isinstance(wr_ts, datetime) and wr_ts.tzinfo == UTC

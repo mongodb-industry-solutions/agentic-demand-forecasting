@@ -2,7 +2,7 @@ import { palette } from "@leafygreen-ui/palette";
 
 import { GRID_COLOR, TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/const/chart";
 import { formatDate } from "@/lib/utils/forecastChart";
-import { countAgreements, describeOutcome } from "@/lib/utils/liveDemo";
+import { countAgreements, describeOutcome, formatDecision } from "@/lib/utils/liveDemo";
 
 /**
  * End-of-run reveal: when the competitor actually opened, how the run read, and each of the
@@ -29,9 +29,8 @@ export default function RunSummary({ summary }) {
       </header>
       <p>{describeOutcome(summary.rmse)}</p>
       <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
-        The agent's help was mostly timing: it flagged the change the week it happened and offered its
-        forecast as a ready answer, rather than a better method. You matched the rule on {agreed} of{" "}
-        {total} calls.
+        This run compares both when each forecast is updated and how strongly it reacts to recent sales.
+        {" "}You agreed with the simple rule on {agreed} of {total} calls.
       </p>
 
       <div className="overflow-auto max-h-64 text-sm">
@@ -39,9 +38,9 @@ export default function RunSummary({ summary }) {
           <thead className="sticky top-0" style={{ background: palette.green.light3 }}>
             <tr style={{ borderBottom: `1px solid ${GRID_COLOR}` }}>
               <th className="py-1 font-semibold">Week of</th>
-              <th className="py-1 font-semibold">Prompt</th>
-              <th className="py-1 font-semibold">Drift</th>
-              <th className="py-1 font-semibold">Rule said</th>
+              <th className="py-1 font-semibold">Why you were asked</th>
+              <th className="py-1 font-semibold">How far off</th>
+              <th className="py-1 font-semibold">Simple rule said</th>
               <th className="py-1 font-semibold">You did</th>
             </tr>
           </thead>
@@ -49,10 +48,10 @@ export default function RunSummary({ summary }) {
             {summary.decisions.map((d) => (
               <tr key={d.week_start} style={{ borderBottom: `1px solid ${GRID_COLOR}` }}>
                 <td className="py-1">{formatDate(d.week_start)}</td>
-                <td className="py-1">{d.kind === "alert" ? "Agent alert" : "Monthly review"}</td>
+                <td className="py-1">{d.kind === "alert" ? "Agent alarm" : "Monthly review"}</td>
                 <td className="py-1">{d.drift_pct.toFixed(1)}%</td>
-                <td className="py-1">{d.rule_advice}</td>
-                <td className="py-1 font-semibold">{d.action}</td>
+                <td className="py-1">{formatDecision({ action: d.rule_advice })}</td>
+                <td className="py-1 font-semibold">{formatDecision(d)}</td>
               </tr>
             ))}
           </tbody>

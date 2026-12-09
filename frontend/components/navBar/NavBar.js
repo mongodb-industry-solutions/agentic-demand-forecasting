@@ -9,7 +9,10 @@ import { Body } from "@leafygreen-ui/typography";
 import InfoWizard from "@/components/infoWizard/InfoWizard";
 
 const APP_NAME = "Agentic Demand Forecasting";
-const NAV_LINKS = [{ href: "/", label: "Forecast" }];
+const NAV_LINKS = [
+  { href: "/", label: "Overview" },
+  { href: "/demo", label: "Live demo" },
+];
 const BASE_FONT_SIZE = 16;
 const LINK_FONT_SIZE = 14;
 

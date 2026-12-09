@@ -2,7 +2,7 @@
 
 import { Body, H2 } from "@leafygreen-ui/typography";
 
-import { CHART_HEIGHT, TEXT_SECONDARY } from "@/lib/const/chart";
+import { CHART_HEIGHT, SERIES_BY_KEY, TEXT_SECONDARY } from "@/lib/const/chart";
 import { STORE_IDS } from "@/lib/const/stores";
 import { formatDate } from "@/lib/utils/forecastChart";
 import ForecastChart from "./ForecastChart";
@@ -44,7 +44,7 @@ export default function ForecastDashboard() {
               <H2>Weekly sales, store {forecast.store}</H2>
               <p className="text-sm" style={{ color: TEXT_SECONDARY }}>
                 Competitor opened {formatDate(forecast.event_date)}. Baseline forecasts from before the
-                event and never updates; agentic keeps learning from each new week.
+                event and never updates; {SERIES_BY_KEY.agentic.label} keeps learning from each new week.
               </p>
             </header>
             <ForecastChart series={forecast.series} eventDate={forecast.event_date} />

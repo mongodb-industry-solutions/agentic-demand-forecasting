@@ -8,14 +8,18 @@ ownership:
 
 # Frontend container. It holds no secrets: only the backend sidecar talks to MongoDB.
 env:
-  NODE_ENV: staging
+  # Next.js runs in production mode; the deployment environment is staging.
+  NODE_ENV: production
   # Backend runs as a sidecar in the same pod (port 8000), reachable over loopback
   BACKEND_URL: http://127.0.0.1:8000
+  DATABASE_NAME: "agentic_demand_forecasting"
+  ORIGINS: http://localhost:3000
 
 # Backend sidecar (the image and port are set by .drone.yml). Read-only API: DATA_SOURCE=mongo makes it
 # read the collections filled by scripts.load_to_atlas, never the Kaggle files.
-# Secret `agentic-demand-forecasting-secrets` (keys MONGODB_URI, DATABASE_NAME) is created by the operator:
-# use a database user with read-only access to the demo database.
+# Secret `agentic-demand-forecasting-secrets` is created by the operator. Every key referenced below
+# must exist because these are required secretKeyRef entries. Keep credential and endpoint values out
+# of source control.
 sidecarContainers:
   - name: backend
     image: 795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/agentic-demand-forecasting-backend:latest
@@ -32,12 +36,46 @@ sidecarContainers:
           secretKeyRef:
             name: agentic-demand-forecasting-secrets
             key: MONGODB_URI
+      - name: VOYAGE_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: VOYAGE_API_KEY
       - name: DATABASE_NAME
         valueFrom:
           secretKeyRef:
             name: agentic-demand-forecasting-secrets
             key: DATABASE_NAME
-
+      - name: LLM_PROVIDER
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: LLM_PROVIDER
+      - name: LLM_MODEL
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: LLM_MODEL
+      - name: LLM_GATEWAY
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: LLM_GATEWAY
+      - name: GROVE_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: GROVE_API_KEY
+      - name: AI_GATEWAY_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: AI_GATEWAY_API_KEY
+      - name: AI_GATEWAY_ANTHROPIC_BASE_URL
+        valueFrom:
+          secretKeyRef:
+            name: agentic-demand-forecasting-secrets
+            key: AI_GATEWAY_ANTHROPIC_BASE_URL
 ## ----------------------------- Cloud Specific Configurations -----------------------------
 
 # IRSA role (no AWS services are used by this app; kept because the chart expects a service account)

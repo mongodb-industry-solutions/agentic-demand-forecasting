@@ -63,7 +63,6 @@ steps:
       values:
         - "sidecarContainers[0].name=backend"
         - "sidecarContainers[0].image=795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/agentic-demand-forecasting-backend:git-${DRONE_COMMIT_SHA:0:7}"
-        - "sidecarContainers[0].containerPort=8000"
         - "image.tag=git-${DRONE_COMMIT_SHA:0:7}"
         - "image.repository=795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/agentic-demand-forecasting-frontend"
         - "ingress.enabled=true"

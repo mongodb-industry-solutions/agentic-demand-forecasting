@@ -61,6 +61,9 @@ def build_documents(data_dir: Path) -> dict[str, list[dict]]:
                 "week_start": r.WeekStart.to_pydatetime(),
                 "sales": float(r.Sales),
                 "open_days": int(r.OpenDays),
+                "promo_days": int(r.PromoDays),
+                "state_holiday_days": int(r.StateHolidayDays),
+                "school_holiday_days": int(r.SchoolHolidayDays),
             }
             for r in weekly.itertuples()
         ],

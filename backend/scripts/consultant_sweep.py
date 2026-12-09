@@ -29,6 +29,10 @@ def reference_rmse(name: str, store: int) -> float | None:
     return next((s["rmse"] for s in json.loads(path.read_text())["stores"] if s["store"] == store), None)
 
 
+def format_reference_rmse(rmse: float | None) -> str:
+    return "N/A" if rmse is None else f"{rmse:,.0f}"
+
+
 def sweep_store(weekly, event, metric: str, seeds: int) -> dict:
     store_weekly = weekly[weekly["Store"] == int(event["Store"])]
     default = [run_consultant(store_weekly, event, metric=metric, seed=s) for s in range(seeds)]
@@ -68,8 +72,9 @@ def main() -> None:
     ]
 
     for sw in sweeps:
-        print(f"\nStore {sw['store']} ({sw['metric']}, {sw['seeds']} seeds) | baseline RMSE {sw['baseline_rmse']:,.0f}, "
-              f"agentic RMSE {sw['agentic_rmse']:,.0f}")
+        baseline = format_reference_rmse(sw["baseline_rmse"])
+        agentic = format_reference_rmse(sw["agentic_rmse"])
+        print(f"\nStore {sw['store']} ({sw['metric']}, {sw['seeds']} seeds) | baseline RMSE {baseline}, agentic RMSE {agentic}")
         d = sw["default_rmse"]
         print(f"  default threshold {sw['default_threshold_pct']:.1f}%: RMSE min {d['min']:,.0f} / mean {d['mean']:,.0f} "
               f"/ max {d['max']:,.0f}")

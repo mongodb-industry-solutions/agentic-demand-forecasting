@@ -18,13 +18,14 @@ export default function ChartTooltip({ active, payload, label, seriesDefs = SERI
     ...series,
     value: payload.find((entry) => entry.dataKey === series.key)?.value,
   })).filter((row) => row.value != null);
+  const forecastOnly = payload[0]?.payload?.forecast_only;
 
   return (
     <div
       className="rounded bg-white px-3 py-2 text-sm shadow"
       style={{ border: `1px solid ${GRID_COLOR}` }}
     >
-      <p style={{ color: TEXT_SECONDARY }}>Week of {formatDate(label)}</p>
+      <p style={{ color: TEXT_SECONDARY }}>{forecastOnly ? "Forecast for week of" : "Week of"} {formatDate(label)}</p>
       {rows.map((row) => (
         <p key={row.key} className="flex items-center gap-2">
           <span

@@ -1,0 +1,116 @@
+[
+  {
+    "store_id": 882,
+    "published_at": "2013-02-05",
+    "category": "local_event",
+    "headline": "Carnival parade to pass through the town centre on Sunday",
+    "summary": "The carnival committee's parade follows its usual route along the high street on Sunday afternoon. Streets on the route close to traffic from late morning until the evening.",
+    "synthetic": true
+  },
+  {
+    "store_id": 882,
+    "published_at": "2013-02-27",
+    "category": "local_business",
+    "headline": "Shopfitters move into the empty unit across the square",
+    "summary": "Builders started fitting out the long-vacant unit opposite the Rossmann branch this week. The landlord hasn't said who the new tenant will be or when it will open.",
+    "synthetic": true
+  },
+  {
+    "store_id": 882,
+    "published_at": "2013-04-03",
+    "category": "competitor",
+    "headline": "New drugstore opens across the square",
+    "summary": "A drugstore from a rival chain opened on Wednesday in the newly fitted unit, about 30 m from the Rossmann branch. It is running opening offers on cosmetics and household goods through April.",
+    "distance_m": 30,
+    "synthetic": true
+  },
+  {
+    "store_id": 882,
+    "published_at": "2013-05-07",
+    "category": "chain",
+    "headline": "The chain adds weekly coupons to its customer app",
+    "summary": "Customers can now load weekly discount coupons in the chain's app and redeem them at any branch nationwide.",
+    "synthetic": true
+  },
+  {
+    "store_id": 882,
+    "published_at": "2013-06-04",
+    "category": "roadworks",
+    "headline": "Roadworks close the high street to cars for two weeks",
+    "summary": "The council is replacing a water main under the high street, which is closed to through traffic until mid-June. Pavements and shop entrances stay open.",
+    "synthetic": true
+  },
+  {
+    "store_id": 882,
+    "published_at": "2013-07-10",
+    "category": "store_ops",
+    "headline": "Branch finishes a refit of its checkout area",
+    "summary": "The Rossmann branch replaced its checkout counters last weekend. The store stayed open throughout, with a temporary till near the entrance.",
+    "synthetic": true
+  },
+  {
+    "store_id": 882,
+    "published_at": "2013-08-21",
+    "category": "local_business",
+    "headline": "Discount retailer rumored to be eyeing the old bank building",
+    "summary": "Local traders say a discount retailer has viewed the former bank building on the corner. The owner declined to comment, and no planning application has been filed.",
+    "synthetic": true
+  },
+  {
+    "store_id": 685,
+    "published_at": "2013-09-03",
+    "category": "local_event",
+    "headline": "Autumn street festival this weekend",
+    "summary": "The town's autumn festival returns on Saturday and Sunday, with food stalls and a funfair on the market square. Parking in the centre will be limited on both days.",
+    "synthetic": true
+  },
+  {
+    "store_id": 685,
+    "published_at": "2013-09-25",
+    "category": "local_business",
+    "headline": "Work begins on an empty unit at the retail park",
+    "summary": "Contractors have started fitting out a vacant unit at the retail park on the edge of the centre. The park's operator hasn't named the incoming tenant.",
+    "synthetic": true
+  },
+  {
+    "store_id": 685,
+    "published_at": "2013-11-02",
+    "category": "competitor",
+    "headline": "New drugstore opens at the retail park",
+    "summary": "A drugstore from a rival chain opened on Saturday at the retail park, about 650 m from the Rossmann branch. It has a large free car park and is advertising opening discounts for its first month.",
+    "distance_m": 650,
+    "synthetic": true
+  },
+  {
+    "store_id": 685,
+    "published_at": "2013-12-03",
+    "category": "chain",
+    "headline": "The chain adds weekly coupons to its customer app",
+    "summary": "Customers can now load weekly discount coupons in the chain's app and redeem them at any branch nationwide.",
+    "synthetic": true
+  },
+  {
+    "store_id": 685,
+    "published_at": "2014-01-07",
+    "category": "roadworks",
+    "headline": "Main road through the centre down to one lane for two weeks",
+    "summary": "Utility work narrows the main road outside the shopping street to a single lane, with temporary traffic lights. Shops stay open and bus stops are unchanged.",
+    "synthetic": true
+  },
+  {
+    "store_id": 685,
+    "published_at": "2014-02-05",
+    "category": "store_ops",
+    "headline": "Branch finishes a refit of its checkout area",
+    "summary": "The Rossmann branch replaced its checkout counters last weekend. The store stayed open throughout, with a temporary till near the entrance.",
+    "synthetic": true
+  },
+  {
+    "store_id": 685,
+    "published_at": "2014-03-19",
+    "category": "local_business",
+    "headline": "Discount retailer rumored to be eyeing a site near the station",
+    "summary": "Local traders say a discount retailer has viewed the empty supermarket building near the station. The owner declined to comment, and no planning application has been filed.",
+    "synthetic": true
+  }
+]

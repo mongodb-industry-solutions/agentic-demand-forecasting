@@ -99,7 +99,7 @@ export default function SweepCurve({ curve, threshold }) {
                 y={curve.agentic_rmse}
                 stroke={SERIES_BY_KEY.agentic.color}
                 strokeDasharray="4 4"
-                label={{ value: "Agentic", position: "insideTopRight", ...REF_LABEL }}
+                label={{ value: SERIES_BY_KEY.agentic.label, position: "insideTopRight", ...REF_LABEL }}
               />
             )}
             <ReferenceLine

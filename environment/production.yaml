@@ -13,7 +13,6 @@ env:
   # Backend runs as a sidecar in the same pod (port 8000), reachable over loopback
   BACKEND_URL: http://127.0.0.1:8000
   DATABASE_NAME: "agentic_demand_forecasting"
-  ORIGINS: https://agentic-demand-forecasting.industrysolutions.prod.corp.mongodb.com
 
 
 
@@ -39,6 +38,8 @@ sidecarContainers:
         value: "mongo"
       - name: APP_NAME
         value: "agentic-demand-forecasting"
+      - name: ORIGINS
+        value: "https://agentic-demand-forecasting.industrysolutions.prod.corp.mongodb.com"
       - name: MONGODB_URI
         valueFrom:
           secretKeyRef:

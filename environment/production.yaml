@@ -30,7 +30,7 @@ env:
 ## should be used in case of multi-pod container i.e: both frontend and backend in one pod
 sidecarContainers:
   - name: backend
-    image: 275662791714.dkr.ecr.us-east-1.amazonaws.com/kanopy-session-backend:latest
+    image: 795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/agentic-demand-forecasting-backend:latest
     ports:
       - containerPort: 8000
         name: backend

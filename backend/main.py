@@ -1,5 +1,6 @@
+import os
+
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import APIRouter
 
@@ -12,11 +13,18 @@ from api.replay import router as replay_router
 
 load_dotenv()
 
+DEFAULT_ORIGINS = "http://localhost:3000"
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv("ORIGINS", DEFAULT_ORIGINS).split(",")
+    if origin.strip()
+] or [DEFAULT_ORIGINS]
+
 app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

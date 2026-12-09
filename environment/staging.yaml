@@ -13,7 +13,6 @@ env:
   # Backend runs as a sidecar in the same pod (port 8000), reachable over loopback
   BACKEND_URL: http://127.0.0.1:8000
   DATABASE_NAME: "agentic_demand_forecasting"
-  ORIGINS: http://localhost:3000
 
 # Backend sidecar (the image and port are set by .drone.yml). Read-only API: DATA_SOURCE=mongo makes it
 # read the collections filled by scripts.load_to_atlas, never the Kaggle files.
@@ -31,6 +30,8 @@ sidecarContainers:
         value: "mongo"
       - name: APP_NAME
         value: "agentic-demand-forecasting"
+      - name: ORIGINS
+        value: "https://agentic-demand-forecasting.industrysolutions.staging.corp.mongodb.com"
       - name: MONGODB_URI
         valueFrom:
           secretKeyRef:

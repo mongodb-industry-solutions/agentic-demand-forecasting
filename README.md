@@ -156,7 +156,7 @@ Use a **read-only** DB user for staging pods (plus write access only on `advisor
 
  - [**Kirill Makienko**] (https://www.linkedin.com/in/kirill-m-t) - Lead Developer & Maintainer
  - [**Javier Guajardo**] (https://www.linkedin.com/in/jguajardo) - Developer & Maintainer  
- - [**Javier Guajardo**] (https://www.linkedin.com/in/humzaakhtar) - Field CTO - Manufacturing and Mobility Industry
+ - [**Humza Akhtar**] (https://www.linkedin.com/in/humzaakhtar) - Field CTO - Manufacturing and Mobility Industry
 
  ## MIT License
 

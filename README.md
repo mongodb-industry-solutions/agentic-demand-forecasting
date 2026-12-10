@@ -30,7 +30,7 @@ Accuracy after a demand shift is scored with **RMSE** (sales units) and **MAPE**
   - `GET /api/forecast/{store_id}`: baseline and agentic results with weekly actuals (stores `882` and `685`; others return 404).
   - `GET /api/consultant-sweep` and `/api/consultant-sweep/curve`: consultant RMSE across thresholds and jitter seeds.
   - `GET /api/replay`: stateless live demo replay up to the next undecided prompt (never exposes future weeks).
-  - `GET /api/replay/ai-suggestion`: LLM advisor second opinion. Selects a procedure from MongoDB `procedures`, binds its tools, and saves checkpoints to `advisor_checkpoints` / `advisor_checkpoint_writes` (`DATA_SOURCE=mongo`) or an in-memory session store (`DATA_SOURCE=files`).
+  - `GET /api/replay/ai-suggestion`: LLM advisor second opinion. Selects a procedure from MongoDB `procedures` (or `backend/data/synthetic/procedures.json` with `DATA_SOURCE=files`), binds its tools, and saves checkpoints to `advisor_checkpoints` / `advisor_checkpoint_writes` (`DATA_SOURCE=mongo`) or an in-memory session store (`DATA_SOURCE=files`).
   - `GET /api/chatbot/runs`, `GET /api/chatbot/runs/{thread_id}`, `POST /api/chatbot/message`: powers the bottom-right **Chatbot** pill and expandable trace viewer on `/demo`.
 - **Frontend (Next.js + LeafyGreen UI + Recharts):**
   - Overview at `/` and `/demo` tabs for **Live demo** (weekly replay, Adjust/Hold, AI Agent suggestion, Chatbot, reveal summary) and **Static results** (forecast dashboard + consultant sweep).
@@ -126,7 +126,7 @@ make build   # build and run
 make clean   # remove container and image
 ```
 
-Raw Kaggle data and generated results are excluded from the image (licensing); use the local setup or MongoDB Atlas mode for full demo data.
+ Raw Kaggle data and generated results are excluded from the image (licensing). For Atlas/staging, generate the outputs above, then from `backend/` run `uv run --group analysis python -m scripts.load_to_atlas --dry-run`, `uv run --group analysis python -m scripts.load_to_atlas`, and `uv run --group analysis python -m scripts.load_context` from a trusted workstation; the deployed API reads those MongoDB collections.
 
 
 Use a **read-only** DB user for staging pods (plus write access only on `advisor_checkpoints` and `advisor_checkpoint_writes` to persist advisor runs). Before deploying via `.drone.yml` and `environment/staging.yaml` (see [KANOPY_DEPLOYMENT_README.md](KANOPY_DEPLOYMENT_README.md)), create `agentic-demand-forecasting-secrets` with all required keys:
@@ -154,9 +154,9 @@ Use a **read-only** DB user for staging pods (plus write access only on `advisor
 
 ## Authors
 
- - [**Kirill Makienko**] (https://www.linkedin.com/in/kirill-m-t) - Lead Developer & Maintainer
- - [**Javier Guajardo**] (https://www.linkedin.com/in/jguajardo) - Developer & Maintainer  
- - [**Humza Akhtar**] (https://www.linkedin.com/in/humzaakhtar) - Field CTO - Manufacturing and Mobility Industry
+ - [**Kirill Makienko**](https://www.linkedin.com/in/kirill-m-t) - Lead Developer & Maintainer
+ - [**Javier Guajardo**](https://www.linkedin.com/in/jguajardo) - Developer & Maintainer  
+ - [**Humza Akhtar**](https://www.linkedin.com/in/humzaakhtar) - Field CTO - Manufacturing and Mobility Industry
 
  ## MIT License
 

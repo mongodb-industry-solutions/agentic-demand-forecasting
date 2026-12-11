@@ -18,7 +18,7 @@
     "@leafygreen-ui/tabs": "^14.2.5",
     "@leafygreen-ui/typography": "^20.1.9",
     "dotenv": "^17.2.2",
-    "next": "^15.5.28",
+    "next": "^15.5.29",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-markdown": "^10.1.0",
@@ -32,5 +32,10 @@
     "eslint-config-next": "15.5.2",
     "license-checker": "^25.0.1",
     "tailwindcss": "^4"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "^8.5.23"
+    }
   }
 }

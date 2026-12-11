@@ -32,5 +32,10 @@
     "eslint-config-next": "15.5.2",
     "license-checker": "^25.0.1",
     "tailwindcss": "^4"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "^8.5.23"
+    }
   }
 }

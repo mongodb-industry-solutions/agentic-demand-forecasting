@@ -24,7 +24,7 @@ from uuid import uuid4
 
 import pandas as pd
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.mongodb import MongoDBSaver
@@ -89,7 +89,8 @@ RESPOND_INSTRUCTION = (
     "current_active_alpha (pick a refined value from compare_alphas that differs from current_active_alpha "
     "by at least 0.05; never refer to the historical pre-event store_usual_alpha as the current alpha). "
     "Include your confidence, a rationale of at most three plain-language sentences for a planner without a "
-    "technical background, and up to four short factors you considered."
+    "technical background, and up to four short factors you considered. "
+    "Return your final recommendation using the Suggestion tool."
 )
 TRIGGER_TEXT = {
     ("review", "scheduled"): "a scheduled monthly review",
@@ -442,6 +443,52 @@ def build_advisor_checkpointer(client: MongoClient, db_name: str) -> BaseCheckpo
         return None
 
 
+THINKING_BLOCK_TYPES = frozenset({"thinking", "redacted_thinking"})
+
+
+def _has_visible_content(blocks: list) -> bool:
+    for block in blocks:
+        if isinstance(block, str):
+            if block.strip():
+                return True
+        elif isinstance(block, dict):
+            if block.get("type") != "text" or str(block.get("text", "")).strip():
+                return True
+    return False
+
+
+def _strip_thinking_blocks(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """Remove Anthropic thinking blocks from AIMessages on a copy so checkpoints keep the originals.
+
+    Anthropic binds thinking block signatures to the system prompt and tools list active when the block
+    was created; passing those blocks to a node with a different tools list (structured output) fails
+    signature validation with HTTP 400.
+    """
+    cleaned: list[BaseMessage] = []
+    for msg in messages:
+        if isinstance(msg, AIMessage) and isinstance(msg.content, list):
+            filtered = [
+                block
+                for block in msg.content
+                if not (isinstance(block, dict) and block.get("type") in THINKING_BLOCK_TYPES)
+            ]
+            if not msg.tool_calls and not _has_visible_content(filtered):
+                continue
+            cleaned.append(msg.model_copy(update={"content": filtered if filtered else ""}))
+        else:
+            cleaned.append(msg)
+    return cleaned
+
+
+def _with_procedure_instructions(messages: list[BaseMessage], selected: dict | None) -> list[BaseMessage]:
+    updated = list(messages)
+    if selected and selected.get("instructions") and updated and isinstance(updated[0], SystemMessage):
+        updated[0] = SystemMessage(
+            f"{updated[0].content}\n\nSelected procedure ({selected['name']}): {selected['instructions']}"
+        )
+    return updated
+
+
 def _format_procedure_catalog(procedures: list[dict]) -> str:
     lines = []
     for proc in procedures:
@@ -508,13 +555,9 @@ def build_advisor_graph(
 
     def agent(state: AdvisorState) -> dict:
         selected = state.get("selected_procedure")
-        messages = list(state["messages"])
+        messages = _with_procedure_instructions(state["messages"], selected)
         if selected:
             active_tools = [tools_by_name[name] for name in selected["tools"] if name in tools_by_name] or tools
-            if selected.get("instructions") and messages and isinstance(messages[0], SystemMessage):
-                messages[0] = SystemMessage(
-                    f"{messages[0].content}\n\nSelected procedure ({selected['name']}): {selected['instructions']}"
-                )
         else:
             active_tools = tools
         response = model_for_tools(active_tools).invoke(messages)
@@ -526,10 +569,14 @@ def build_advisor_graph(
         return "tools" if wants_tools and state["tool_rounds"] <= MAX_TOOL_ROUNDS else "respond"
 
     def respond(state: AdvisorState) -> dict:
-        messages = state["messages"]
+        messages = list(state["messages"])
         # Past the round limit the last message can request tools that never ran; models reject that history.
         if isinstance(messages[-1], AIMessage) and messages[-1].tool_calls:
             messages = messages[:-1]
+        messages = _with_procedure_instructions(_strip_thinking_blocks(messages), state.get("selected_procedure"))
+        # Keep the final user prompt separate from a trailing tool_result so thinking-enabled models treat it as a new turn.
+        if messages and isinstance(messages[-1], ToolMessage):
+            messages.append(AIMessage("I have gathered the available tool results."))
         suggestion = structured.invoke([*messages, HumanMessage(RESPOND_INSTRUCTION)])
         return {"suggestion": suggestion.model_dump()}
 

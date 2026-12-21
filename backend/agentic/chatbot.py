@@ -10,7 +10,7 @@ selected `thread_id` (and/or `store_id`). The chatbot inspects `advisor_checkpoi
 from typing import Literal
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -72,6 +72,27 @@ def make_chatbot_tools(saver: BaseCheckpointSaver, default_store_id: int | None 
     return [list_recent_advisor_runs, get_advisor_run_trace]
 
 
+def _messages_for_text_only_reply(messages: list[BaseMessage], instruction: str) -> list[BaseMessage]:
+    """Flatten tool calls, tool results, and thinking blocks so bare `model.invoke` (no tools bound) succeeds."""
+    cleaned: list[BaseMessage] = []
+    tool_results: list[str] = []
+    for msg in messages:
+        if isinstance(msg, (SystemMessage, HumanMessage)):
+            cleaned.append(msg)
+        elif isinstance(msg, AIMessage):
+            if text := message_text(msg.content):
+                cleaned.append(AIMessage(text))
+        elif isinstance(msg, ToolMessage):
+            tool_name = msg.name or "tool"
+            tool_results.append(f"- {tool_name}: {message_text(msg.content)}")
+
+    final_prompt = instruction
+    if tool_results:
+        final_prompt = "Checkpoint tool results gathered so far:\n" + "\n".join(tool_results) + f"\n\n{instruction}"
+    cleaned.append(HumanMessage(final_prompt))
+    return cleaned
+
+
 def build_chatbot_graph(model: BaseChatModel, tools: list[BaseTool]):
     """Simple read-only tool loop bounded by MAX_TOOL_ROUNDS."""
     model_with_tools = model.bind_tools(tools)
@@ -89,11 +110,11 @@ def build_chatbot_graph(model: BaseChatModel, tools: list[BaseTool]):
         last = state["messages"][-1]
         # If the model hit the tool-round limit while still requesting tools, ask it to answer with what it has.
         if isinstance(last, AIMessage) and last.tool_calls:
-            cleaned = state["messages"][:-1]
-            reply = model.invoke([
-                *cleaned,
-                HumanMessage("Answer the user's question now using only the checkpoint information already gathered."),
-            ])
+            prompt_messages = _messages_for_text_only_reply(
+                state["messages"][:-1],
+                "Answer the user's question now using only the checkpoint information already gathered.",
+            )
+            reply = model.invoke(prompt_messages)
             return {"messages": [reply]}
         return {}
 
